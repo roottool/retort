@@ -17,6 +17,13 @@ metaphor is a _retort_, the vessel used in distillation. The graph leans into th
 visually too: nodes render as flasks filled with a gradient liquid, and dependency edges
 carry a flowing droplet animation.
 
+## History
+
+The first version was built with [Foldkit](https://foldkit.dev) and later moved to
+`effect/ui`, which ships inside the `effect` package. The graph Schema (`src/schema.ts`)
+and the layout calculation (`src/layout.ts`) did not change in the move, and the last
+version before it is at the git tag `pre-effect-ui`.
+
 ## What it does
 
 Alchemy can persist deployment state as plain JSON files on disk (via
@@ -93,8 +100,9 @@ from each file's `logicalId` / `resourceType`, edges from `bindings`.
 
 The one exception is the static assets a Worker serves (`assets` in `alchemy.run.ts`):
 that's a plain prop on the Worker's own state file, not a `bindings` entry, so
-`scripts/parse-alchemy.ts` special-cases it — a Worker with `props.assets` set gets a
-synthetic `Viewer` node and an edge pointing at it.
+`extractGraph` (`src/extractGraph.ts`) special-cases it — a Worker with `props.assets` set
+gets a synthetic `Viewer` node and an edge pointing at it. `scripts/parse-alchemy.ts` only
+finds, reads and decodes the state files and writes the result.
 
 ## Built on Effect — testing & devtools
 
@@ -102,11 +110,12 @@ The viewer itself is as much a demo of Effect UI's testing and devtools story as
 demo of the graph it renders:
 
 - **Schema-validated at every boundary.** `scripts/parse-alchemy.ts` decodes each raw
-  Alchemy state file with an Effect `Schema.Struct` before it ever becomes a node/edge —
-  unrelated fields (`attr`, `props`, account IDs, ...) are silently dropped rather than
-  leaking into `graph.generated.json`. `src/main.ts` decodes that generated file again at
-  runtime with `Schema.decodeUnknownOption`, so a malformed or stale
-  `graph.generated.json` falls back to `dummyGraph` instead of crashing the app.
+  Alchemy state file with an Effect `Schema.Struct` (defined in `src/extractGraph.ts`)
+  before it ever becomes a node/edge — unrelated fields (`attr`, `props`, account IDs, ...)
+  are silently dropped rather than leaking into `graph.generated.json`. `src/main.ts`
+  decodes that generated file again at runtime with `Schema.decodeUnknownOption`, so a
+  malformed or stale `graph.generated.json` falls back to `dummyGraph` instead of crashing
+  the app.
 - **`update` tested with no DOM at all.** `src/story.test.ts` uses `Story` from
   `effect/ui/testing` to send messages straight to the component's `update` and assert on
   the resulting model and pending commands.
