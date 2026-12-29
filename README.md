@@ -60,8 +60,8 @@ bun run build
 # `live_$USER` stage, so name the stage to keep updating a `dev_$USER` stack.
 bunx alchemy deploy --stage "dev_$USER"
 
-# Read .alchemy/state/**/*.json and write src/graph.generated.json.
-bun run parse-alchemy
+# Read that stage's files under .alchemy/state/ and write src/graph.generated.json.
+bun run parse-alchemy --stage "dev_$USER"
 
 # The graph is embedded into the bundle at build time (import.meta.glob), so
 # rebuild and redeploy to the same stage to show it on the deployed page.
@@ -93,6 +93,10 @@ If you skip the deploy/parse steps, the app falls back to a small built-in dummy
 | `bun run test`          | Run the test suite (`vitest`)                                |
 | `bun run lint`          | Lint `src/` (`oxlint`)                                       |
 | `bun run format`        | Format the repo (`prettier`)                                 |
+
+`parse-alchemy` reads one stage at a time. Without `--stage` it uses `$ALCHEMY_STAGE`, or
+the only stage there is; if several match, it lists them and stops. `--stack` tells apart
+stacks that share a stage name.
 
 ## How the graph is derived
 
