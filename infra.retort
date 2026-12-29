@@ -2,3 +2,4 @@
 Api -> Auth -> Db
 Api -> Sessions
 Api -> Viewer
+Auth -> Sessions
