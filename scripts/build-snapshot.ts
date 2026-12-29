@@ -14,7 +14,7 @@ const findDuplicates = (values: ReadonlyArray<string>) =>
 
 export const buildSnapshot = ({ nodes, edges }: Graph): Snapshot => {
 	if (Array.isReadonlyArrayEmpty(nodes)) {
-		throw new Error('No resources found in the Alchemy state.')
+		throw new Error('No resources found in the stack.')
 	}
 
 	const logicalIds = Array.map(nodes, node => node.id)

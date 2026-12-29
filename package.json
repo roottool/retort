@@ -12,7 +12,8 @@
 		"test": "vitest run",
 		"lint": "oxlint src scripts packages",
 		"parse-alchemy": "bun run scripts/parse-alchemy.ts",
-		"generate-snapshot": "bun run scripts/generate-snapshot.ts"
+		"generate-snapshot": "bun run scripts/generate-snapshot.ts",
+		"check-snapshot": "bun run scripts/check-snapshot.ts"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "2.0.0-beta.88",

@@ -1,4 +1,4 @@
-# Deployed resource diagram, checked against infra.snapshot.json
+# Resource diagram of alchemy.run.ts, checked against infra.snapshot.json
 Api -> Auth -> Db
 Api -> Sessions
 Api -> Viewer

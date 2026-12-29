@@ -34,35 +34,47 @@ export const AlchemyResourceState = S.Struct({
 })
 export type AlchemyResourceState = typeof AlchemyResourceState.Type
 
+type UncheckedGraph = Readonly<{
+	nodes: ReadonlyArray<Graph['nodes'][number]>
+	edges: ReadonlyArray<Graph['edges'][number]>
+}>
+
+export const appendAssets = (
+	{ nodes, edges }: UncheckedGraph,
+	servingIds: ReadonlyArray<string>,
+): Graph =>
+	S.decodeUnknownSync(Graph)({
+		nodes: [
+			...nodes,
+			...(Array.isReadonlyArrayNonEmpty(servingIds)
+				? [{ id: ASSETS_NODE_ID, resourceType: ASSETS_RESOURCE_TYPE }]
+				: []),
+		],
+		edges: [
+			...edges,
+			...servingIds.map(from => ({ from, to: ASSETS_NODE_ID, bindingType: ASSETS_BINDING_TYPE })),
+		],
+	})
+
 export const extractGraph = (resources: ReadonlyArray<AlchemyResourceState>): Graph => {
-	const resourcesWithAssets = resources.filter(resource => resource.props?.assets !== undefined)
+	const nodes = resources.map(resource => ({
+		id: resource.logicalId,
+		resourceType: resource.resourceType,
+	}))
 
-	const nodes = [
-		...resources.map(resource => ({
-			id: resource.logicalId,
-			resourceType: resource.resourceType,
-		})),
-		...(Array.isArrayNonEmpty(resourcesWithAssets)
-			? [{ id: ASSETS_NODE_ID, resourceType: ASSETS_RESOURCE_TYPE }]
-			: []),
-	]
-
-	const edges = [
-		...resources.flatMap(resource =>
-			resource.bindings.flatMap(binding =>
-				binding.data.bindings.map(detail => ({
-					from: resource.logicalId,
-					to: binding.sid,
-					bindingType: detail.type,
-				})),
-			),
+	const edges = resources.flatMap(resource =>
+		resource.bindings.flatMap(binding =>
+			binding.data.bindings.map(detail => ({
+				from: resource.logicalId,
+				to: binding.sid,
+				bindingType: detail.type,
+			})),
 		),
-		...resourcesWithAssets.map(resource => ({
-			from: resource.logicalId,
-			to: ASSETS_NODE_ID,
-			bindingType: ASSETS_BINDING_TYPE,
-		})),
-	]
+	)
 
-	return S.decodeUnknownSync(Graph)({ nodes, edges })
+	const servingIds = resources
+		.filter(resource => resource.props?.assets !== undefined)
+		.map(resource => resource.logicalId)
+
+	return appendAssets({ nodes, edges }, servingIds)
 }
