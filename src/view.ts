@@ -1,10 +1,11 @@
 import { Array, Option, pipe } from 'effect'
-import type { Document, Html, HtmlBuilder } from 'foldkit/html'
+import type { View } from 'effect/ui'
+import type { Html } from 'effect/ui/html'
 
 import { layoutNodes } from './layout'
 import type { NodePosition } from './layout'
-import { ClickedNode } from './main'
-import type { Message, Model } from './main'
+import type { Model } from './main'
+import { Message } from './message'
 import type { Graph, GraphEdge, GraphNode } from './schema'
 
 // VIEW
@@ -238,92 +239,77 @@ const edgeEndpoints = (
 })
 
 const nodeView = (
+	h: Html.H<Message>,
 	node: GraphNode,
 	position: NodePosition,
 	highlight: NodeHighlight,
-	h: HtmlBuilder<Message>,
-): Html =>
-	h.g(
-		[
-			h.Id(node.id),
-			h.Transform(`translate(${position.x}, ${position.y})`),
-			h.OnClick(ClickedNode({ id: node.id })),
-			h.Class(highlight === 'neighbor' ? 'cursor-pointer node-neighbor' : 'cursor-pointer'),
-			h.Opacity(NODE_OPACITY[highlight]),
-		],
-		[
+): View.Content<Message> =>
+	h.g
+		.id(node.id)
+		.class('cursor-pointer', highlight === 'neighbor' && 'node-neighbor')
+		.attrs({
+			transform: `translate(${position.x}, ${position.y})`,
+			opacity: NODE_OPACITY[highlight],
+		})
+		.on('click', Message.ClickedNode({ id: node.id }))
+		.children(
 			// Neck: a flask reads as a flask because of the narrow neck sitting
 			// on a wider body, so these three shapes (stopper, neck, body) go
 			// from top to bottom before any text or highlight is drawn.
-			h.rect(
-				[
-					h.X(String(NODE_WIDTH / 2 - 16)),
-					h.Y('-20'),
-					h.Width('32'),
-					h.Height('8'),
-					h.Rx('3'),
-					h.Fill('#78350f'),
-				],
-				[],
-			),
-			h.rect(
-				[
-					h.X(String(NODE_WIDTH / 2 - 12)),
-					h.Y('-16'),
-					h.Width('24'),
-					h.Height('20'),
-					h.Fill(`url(#${flaskPaletteFor(node.resourceType).gradientId})`),
-				],
-				[],
-			),
-			h.rect(
-				[
-					h.Width(String(NODE_WIDTH)),
-					h.Height(String(NODE_HEIGHT)),
-					h.Rx('20'),
-					h.Fill(`url(#${flaskPaletteFor(node.resourceType).gradientId})`),
-					h.Stroke(NODE_STROKE[highlight]),
-					h.StrokeWidth('3'),
-				],
-				[],
-			),
+			h.rect.attrs({
+				x: String(NODE_WIDTH / 2 - 16),
+				y: '-20',
+				width: '32',
+				height: '8',
+				rx: '3',
+				fill: '#78350f',
+			}),
+			h.rect.attrs({
+				x: String(NODE_WIDTH / 2 - 12),
+				y: '-16',
+				width: '24',
+				height: '20',
+				fill: `url(#${flaskPaletteFor(node.resourceType).gradientId})`,
+			}),
+			h.rect.attrs({
+				width: String(NODE_WIDTH),
+				height: String(NODE_HEIGHT),
+				rx: '20',
+				fill: `url(#${flaskPaletteFor(node.resourceType).gradientId})`,
+				stroke: NODE_STROKE[highlight],
+				'stroke-width': '3',
+			}),
 			// Glass highlight: a soft white ellipse near the top-left suggests a
 			// curved, reflective surface rather than a flat fill.
-			h.ellipse(
-				[h.Cx('54'), h.Cy('16'), h.Rx('26'), h.Ry('10'), h.Fill('white'), h.Opacity('0.3')],
-				[],
-			),
-			h.text(
-				[
-					h.X(String(NODE_WIDTH / 2)),
-					h.Y('26'),
-					h.TextAnchor('middle'),
-					h.Fill('white'),
-					h.FontSize('14'),
-					h.FontWeight('700'),
-				],
-				[node.id],
-			),
-			h.text(
-				[
-					h.X(String(NODE_WIDTH / 2)),
-					h.Y('44'),
-					h.TextAnchor('middle'),
-					h.Fill('white'),
-					h.FontSize('11'),
-				],
-				[node.resourceType],
-			),
-		],
-	)
+			h.ellipse.attrs({ cx: '54', cy: '16', rx: '26', ry: '10', fill: 'white', opacity: '0.3' }),
+			h.svgText
+				.attrs({
+					x: String(NODE_WIDTH / 2),
+					y: '26',
+					'text-anchor': 'middle',
+					fill: 'white',
+					'font-size': '14',
+					'font-weight': '700',
+				})
+				.children(node.id),
+			h.svgText
+				.attrs({
+					x: String(NODE_WIDTH / 2),
+					y: '44',
+					'text-anchor': 'middle',
+					fill: 'white',
+					'font-size': '11',
+				})
+				.children(node.resourceType),
+		)
 
 const edgeView = (
+	h: Html.H<Message>,
 	edge: GraphEdge,
 	positions: ReadonlyArray<NodePosition>,
 	highlight: EdgeHighlight,
 	portOffsets: ReadonlyMap<string, PortOffsets>,
-	h: HtmlBuilder<Message>,
-): Html =>
+): View.Content<Message> | false =>
 	pipe(
 		Option.all([findPosition(positions, edge.from), findPosition(positions, edge.to)]),
 		Option.map(([fromPosition, toPosition]) => {
@@ -332,55 +318,42 @@ const edgeView = (
 			const midX = (from.x + to.x) / 2
 			const midY = (from.y + to.y) / 2
 
-			return h.g(
-				[
-					h.Class(highlight === 'touching' ? 'edge-highlighted' : ''),
-					h.Opacity(EDGE_OPACITY[highlight]),
-				],
-				[
-					h.line(
-						[
-							h.X1(String(from.x)),
-							h.Y1(String(from.y)),
-							h.X2(String(to.x)),
-							h.Y2(String(to.y)),
-							h.Stroke(EDGE_STROKE[highlight]),
-							h.StrokeWidth(EDGE_WIDTH[highlight]),
-							h.MarkerEnd(EDGE_MARKER[highlight]),
-						],
-						[],
-					),
+			return h.g
+				.class(highlight === 'touching' && 'edge-highlighted')
+				.attrs({ opacity: EDGE_OPACITY[highlight] })
+				.children(
+					h.line.attrs({
+						x1: String(from.x),
+						y1: String(from.y),
+						x2: String(to.x),
+						y2: String(to.y),
+						stroke: EDGE_STROKE[highlight],
+						'stroke-width': EDGE_WIDTH[highlight],
+						'marker-end': EDGE_MARKER[highlight],
+					}),
 					// A droplet riding the edge like liquid moving through tubing
 					// between two flasks — the piece that sells "distillation" rather
 					// than "dependency graph".
-					h.circle(
-						[h.R(BUBBLE_RADIUS[highlight]), h.Fill(EDGE_STROKE[highlight])],
-						[
-							h.animateMotion(
-								[
-									h.Attribute('path', `M ${from.x} ${from.y} L ${to.x} ${to.y}`),
-									h.Attribute('dur', BUBBLE_DURATION[highlight]),
-									h.Attribute('begin', bubbleBeginOffset(edge, BUBBLE_DURATION[highlight])),
-									h.Attribute('repeatCount', 'indefinite'),
-								],
-								[],
-							),
-						],
+					h.circle.attrs({ r: BUBBLE_RADIUS[highlight], fill: EDGE_STROKE[highlight] }).children(
+						h.el('animateMotion').attrs({
+							path: `M ${from.x} ${from.y} L ${to.x} ${to.y}`,
+							dur: BUBBLE_DURATION[highlight],
+							begin: bubbleBeginOffset(edge, BUBBLE_DURATION[highlight]),
+							repeatCount: 'indefinite',
+						}),
 					),
-					h.text(
-						[
-							h.X(String(midX)),
-							h.Y(String(midY - 6)),
-							h.TextAnchor('middle'),
-							h.FontSize('10'),
-							h.Fill('#475569'),
-						],
-						[edge.bindingType],
-					),
-				],
-			)
+					h.svgText
+						.attrs({
+							x: String(midX),
+							y: String(midY - 6),
+							'text-anchor': 'middle',
+							'font-size': '10',
+							fill: '#475569',
+						})
+						.children(edge.bindingType),
+				)
 		}),
-		Option.getOrElse(() => h.empty),
+		Option.getOrElse(() => false as const),
 	)
 
 const svgWidth = (positions: ReadonlyArray<NodePosition>): number =>
@@ -391,18 +364,40 @@ const svgHeight = (positions: ReadonlyArray<NodePosition>): number =>
 	Math.max(NODE_HEIGHT, ...Array.map(positions, position => position.y + NODE_HEIGHT)) +
 	CANVAS_PADDING * 2
 
-const selectedDetailView = (model: Model, h: HtmlBuilder<Message>): Html =>
+const selectedDetailView = (h: Html.H<Message>, model: Model): View.Content<Message> =>
 	pipe(
 		model.selectedNodeId,
 		Option.flatMap(id => Array.findFirst(model.graph.nodes, node => node.id === id)),
 		Option.match({
-			onNone: () => h.p([h.Class('text-sm text-stone-500')], ['Click a node to see its details']),
+			onNone: () => h.p.class('text-sm text-stone-500').children('Click a node to see its details'),
 			onSome: node =>
-				h.p([h.Class('text-sm text-stone-900')], [`Selected: ${node.id} (${node.resourceType})`]),
+				h.p.class('text-sm text-stone-900').children(`Selected: ${node.id} (${node.resourceType})`),
 		}),
 	)
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
+const flaskGradientView = (h: Html.H<Message>, palette: FlaskPalette): View.Content<Message> =>
+	h.linearGradient
+		.id(palette.gradientId)
+		.attrs({ x1: '0', y1: '0', x2: '0', y2: '1' })
+		.children(
+			h.stop.attrs({ offset: '0', 'stop-color': palette.top }),
+			h.stop.attrs({ offset: '1', 'stop-color': palette.bottom }),
+		)
+
+const arrowheadView = (h: Html.H<Message>, id: string, fill: string): View.Content<Message> =>
+	h.marker
+		.id(id)
+		.attrs({
+			viewBox: '0 0 10 10',
+			refX: '9',
+			refY: '5',
+			markerWidth: '7',
+			markerHeight: '7',
+			orient: 'auto-start-reverse',
+		})
+		.children(h.path.attrs({ d: 'M 0 0 L 10 5 L 0 10 z', fill }))
+
+export const view = (h: Html.H<Message>, model: Model) => {
 	const positions = layoutNodes(model.graph)
 	const width = svgWidth(positions)
 	const height = svgHeight(positions)
@@ -413,94 +408,46 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
 		Option.getOrElse((): ReadonlySet<string> => new Set()),
 	)
 
-	return {
-		title: 'retort — the infra serving this page',
-		body: h.div(
-			[h.Class('min-h-screen bg-stone-100 p-8 text-stone-900')],
-			[
-				h.h1([h.Class('mb-1 font-serif text-2xl')], ['The infra serving this page']),
-				h.p(
-					[h.Class('mb-4 text-sm text-stone-500')],
-					["You're looking at a live diagram of the infrastructure that's rendering it right now"],
+	return h.div.class('min-h-screen bg-stone-100 p-8 text-stone-900').children(
+		h.h1.class('mb-1 font-serif text-2xl').children('The infra serving this page'),
+		h.p
+			.class('mb-4 text-sm text-stone-500')
+			.children(
+				"You're looking at a live diagram of the infrastructure that's rendering it right now",
+			),
+		h.svg
+			.class('border border-stone-300 bg-white')
+			.attrs({
+				viewBox: `0 0 ${width} ${height}`,
+				width: String(width),
+				height: String(height),
+			})
+			.children(
+				h.defs.children(
+					Array.map(FLASK_PALETTES, palette => flaskGradientView(h, palette)),
+					arrowheadView(h, 'edge-arrowhead', '#94a3b8'),
+					arrowheadView(h, 'edge-arrowhead-highlight', '#f59e0b'),
 				),
-				h.svg(
-					[
-						h.ViewBox(`0 0 ${width} ${height}`),
-						h.Width(String(width)),
-						h.Height(String(height)),
-						h.Class('border border-stone-300 bg-white'),
-					],
-					[
-						h.defs(
-							[],
-							[
-								...FLASK_PALETTES.map(palette =>
-									h.linearGradient(
-										[h.Id(palette.gradientId), h.X1('0'), h.Y1('0'), h.X2('0'), h.Y2('1')],
-										[
-											h.stop([h.Offset('0'), h.StopColor(palette.top)], []),
-											h.stop([h.Offset('1'), h.StopColor(palette.bottom)], []),
-										],
-									),
+				h.g.attrs({ transform: `translate(${CANVAS_PADDING}, ${CANVAS_PADDING})` }).children(
+					Array.map(model.graph.edges, edge =>
+						edgeView(h, edge, positions, edgeHighlightOf(model.selectedNodeId, edge), portOffsets),
+					),
+					Array.map(model.graph.nodes, node =>
+						pipe(
+							findPosition(positions, node.id),
+							Option.map(position =>
+								nodeView(
+									h,
+									node,
+									position,
+									nodeHighlightOf(model.selectedNodeId, neighbors, node.id),
 								),
-								h.marker(
-									[
-										h.Id('edge-arrowhead'),
-										h.ViewBox('0 0 10 10'),
-										h.RefX('9'),
-										h.RefY('5'),
-										h.MarkerWidth('7'),
-										h.MarkerHeight('7'),
-										h.Orient('auto-start-reverse'),
-									],
-									[h.path([h.D('M 0 0 L 10 5 L 0 10 z'), h.Fill('#94a3b8')], [])],
-								),
-								h.marker(
-									[
-										h.Id('edge-arrowhead-highlight'),
-										h.ViewBox('0 0 10 10'),
-										h.RefX('9'),
-										h.RefY('5'),
-										h.MarkerWidth('7'),
-										h.MarkerHeight('7'),
-										h.Orient('auto-start-reverse'),
-									],
-									[h.path([h.D('M 0 0 L 10 5 L 0 10 z'), h.Fill('#f59e0b')], [])],
-								),
-							],
+							),
+							Option.getOrElse(() => false as const),
 						),
-						h.g(
-							[h.Transform(`translate(${CANVAS_PADDING}, ${CANVAS_PADDING})`)],
-							[
-								...Array.map(model.graph.edges, edge =>
-									edgeView(
-										edge,
-										positions,
-										edgeHighlightOf(model.selectedNodeId, edge),
-										portOffsets,
-										h,
-									),
-								),
-								...Array.map(model.graph.nodes, node =>
-									pipe(
-										findPosition(positions, node.id),
-										Option.map(position =>
-											nodeView(
-												node,
-												position,
-												nodeHighlightOf(model.selectedNodeId, neighbors, node.id),
-												h,
-											),
-										),
-										Option.getOrElse(() => h.empty),
-									),
-								),
-							],
-						),
-					],
+					),
 				),
-				h.div([h.Class('mt-4')], [selectedDetailView(model, h)]),
-			],
-		),
-	}
+			),
+		h.div.class('mt-4').children(selectedDetailView(h, model)),
+	)
 }
