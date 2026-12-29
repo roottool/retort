@@ -148,10 +148,16 @@ the only stage there is; if several match, it lists them and stops.
 
 Each Alchemy state file (one per resource) has a `bindings` array listing what that
 resource depends on. The `Api` Worker's state file, for example, lists the KV Namespace,
-D1 Database, and `Auth` Worker it binds to, each tagged with a `sid` (the target's
-`logicalId`) and a binding `type` (`kv_namespace`, `d1`, `service`, etc.). Reading
-`bindings` alone is enough to reconstruct almost the full dependency graph — nodes come
-from each file's `logicalId` / `resourceType`, edges from `bindings`.
+D1 Database, and `Auth` Worker it binds to, each with a binding `type` (`kv_namespace`,
+`d1`, `service`, etc.) and a `sid`, the binding's name in `env`. Nodes come from each file's
+`logicalId` / `resourceType`, edges from `bindings`.
+
+The name in `env` can differ from the target's `logicalId`, so `extractGraph` finds the
+target by the identifier the binding carries (a D1 binding's `databaseId`, a service
+binding's Worker name, ...), matched against the attributes (`attr`) in the other state
+files. If no resource matches that way, it falls back to the one whose
+`logicalId` equals the `sid`. A binding that matches neither way, such as a plain text
+variable, gets no edge.
 
 The one exception is the static assets a Worker serves (`assets` in `alchemy.run.ts`):
 that's a plain prop on the Worker's own state file, not a `bindings` entry, so
@@ -166,8 +172,9 @@ demo of the graph it renders:
 
 - **Schema-validated at every boundary.** `scripts/parse-alchemy.ts` decodes each raw
   Alchemy state file with an Effect `Schema.Struct` (defined in `src/extractGraph.ts`)
-  before it ever becomes a node/edge — unrelated fields (`attr`, `props`, account IDs, ...)
-  are silently dropped rather than leaking into `graph.generated.json`. `src/main.ts`
+  before it ever becomes a node/edge — unrelated fields (account IDs, most of `attr` and
+  `props`, ...) are silently dropped, and the identifiers used to match bindings never reach
+  `graph.generated.json`. `src/main.ts`
   decodes that generated file again at runtime with `Schema.decodeUnknownOption`, so a
   malformed or stale `graph.generated.json` falls back to `dummyGraph` instead of crashing
   the app.
