@@ -1,0 +1,46 @@
+{
+	"nodes": [
+		{
+			"logicalId": "Api",
+			"resourceType": "Cloudflare.Worker"
+		},
+		{
+			"logicalId": "Auth",
+			"resourceType": "Cloudflare.Worker"
+		},
+		{
+			"logicalId": "Db",
+			"resourceType": "Cloudflare.D1Database"
+		},
+		{
+			"logicalId": "Sessions",
+			"resourceType": "Cloudflare.KV.Namespace"
+		},
+		{
+			"logicalId": "Viewer",
+			"resourceType": "Cloudflare.Workers.Assets"
+		}
+	],
+	"edges": [
+		{
+			"from": "Api",
+			"to": "Auth"
+		},
+		{
+			"from": "Api",
+			"to": "Db"
+		},
+		{
+			"from": "Api",
+			"to": "Sessions"
+		},
+		{
+			"from": "Api",
+			"to": "Viewer"
+		},
+		{
+			"from": "Auth",
+			"to": "Db"
+		}
+	]
+}

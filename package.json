@@ -7,11 +7,12 @@
 		"dev": "vite",
 		"build": "vite build",
 		"preview": "vite preview",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit --runExternalCode",
 		"format": "oxfmt",
 		"test": "vitest run",
-		"lint": "oxlint src",
-		"parse-alchemy": "bun run scripts/parse-alchemy.ts"
+		"lint": "oxlint src scripts packages",
+		"parse-alchemy": "bun run scripts/parse-alchemy.ts",
+		"generate-snapshot": "bun run scripts/generate-snapshot.ts"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "2.0.0-beta.88",

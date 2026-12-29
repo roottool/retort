@@ -75,18 +75,59 @@ the graph.
 If you skip the deploy/parse steps, the app falls back to a small built-in dummy graph
 (same shape as the sample stack) so the viewer still renders something out of the box.
 
+## Checking a diagram against the deployment
+
+`infra.retort` is a hand-written diagram of the stack. Each line is a chain of resource
+`logicalId`s joined by `->`. Blank lines and lines starting with `#` are ignored.
+
+```
+Api -> Auth -> Db
+Api -> Sessions
+```
+
+`bun run typecheck` checks it against `infra.snapshot.json`, which is committed and holds
+only logicalIds, resource types and edges. A name that doesn't exist, or an edge the stack
+doesn't have, is a type error on that name. Leaving something out is not an error.
+
+```
+infra.retort(2,16): error TS2339: Property 'Sessions' does not exist on type 'ConnectionsFrom_Auth'.
+```
+
+Regenerate the snapshot after a deploy changes the stack. The script reads
+`.alchemy/state/` by default; pass a single stack/stage directory if you have several.
+
+```bash
+bun run generate-snapshot
+bun run generate-snapshot .alchemy/state/MyApp/dev_$USER
+```
+
+The check is a TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
+(`packages/retort-mapper`). A content mapper is a program that `tsc` launches, so
+TypeScript only runs it if you opt in with `--runExternalCode` on the command line; it
+can't be set in `tsconfig.json`. Without the flag `tsc` stops with `TS18068`.
+
+For the same errors in VS Code (1.126 or later):
+
+1. Install the [TypeScript 7](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview)
+   extension and trust the workspace; it doesn't run in Restricted Mode.
+2. Keep the `js/ts.contentMappers.enabled` setting on (the default). `bun` must be on the
+   editor's `PATH`.
+3. Open a `.ts` file such as `src/main.ts` first, then `infra.retort`. Opening only
+   `infra.retort` doesn't start the extension.
+
 ## Scripts
 
-| Command                 | Description                                                  |
-| ----------------------- | ------------------------------------------------------------ |
-| `bun run dev`           | Start the Vite dev server                                    |
-| `bun run build`         | Build for production                                         |
-| `bun run preview`       | Preview the production build                                 |
-| `bun run parse-alchemy` | Regenerate `src/graph.generated.json` from `.alchemy/state/` |
-| `bun run typecheck`     | Type-check with `tsc --noEmit`                               |
-| `bun run test`          | Run the test suite (`vitest`)                                |
-| `bun run lint`          | Lint `src/` (`oxlint`)                                       |
-| `bun run format`        | Format the repo (`prettier`)                                 |
+| Command                     | Description                                                  |
+| --------------------------- | ------------------------------------------------------------ |
+| `bun run dev`               | Start the Vite dev server                                    |
+| `bun run build`             | Build for production                                         |
+| `bun run preview`           | Preview the production build                                 |
+| `bun run parse-alchemy`     | Regenerate `src/graph.generated.json` from `.alchemy/state/` |
+| `bun run generate-snapshot` | Regenerate `infra.snapshot.json` from `.alchemy/state/`      |
+| `bun run typecheck`         | Type-check the code and `infra.retort`                       |
+| `bun run test`              | Run the test suite (`vitest`)                                |
+| `bun run lint`              | Lint `src/`, `scripts/` and `packages/` (`oxlint`)           |
+| `bun run format`            | Format the repo (`oxfmt`)                                    |
 
 ## How the graph is derived
 
@@ -149,8 +190,9 @@ Neither draws a dependency graph, and neither is built on Effect UI.
 ## Versions
 
 Built and deployed against `alchemy` 2.0.0-beta.88 and `effect` 4.2.2 (December 2026).
-Alchemy is still in beta and `effect/ui` is experimental; both change quickly. If it
-stops working, pin to those versions.
+The diagram check needs TypeScript 7.1 (`bun.lock` pins 7.1.2). Alchemy is still in beta
+and `effect/ui` is experimental; both change quickly. If it stops working, pin to those
+versions.
 
 ## License
 
