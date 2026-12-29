@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { afterAll, describe, expect, test } from 'vitest'
 
 import { buildSnapshot } from './build-snapshot'
+import { compareSnapshots } from './compare-snapshots'
+import { type EvaluatedResource, stackGraph } from './stack-graph'
 
 const node = (id: string) => ({ id, resourceType: `Example.${id}` })
 const edge = (from: string, to: string, bindingType = 'example') => ({ from, to, bindingType })
@@ -42,100 +44,179 @@ describe('buildSnapshot', () => {
 	})
 })
 
-describe('generate-snapshot', () => {
+const evaluated = (
+	logicalId: string,
+	{ upstream = [], servesAssets = false }: Partial<EvaluatedResource> = {},
+): EvaluatedResource => ({
+	fqn: `space/${logicalId}`,
+	logicalId,
+	resourceType: 'Example.Resource',
+	servesAssets,
+	upstream,
+})
+
+const resourceNode = (logicalId: string) => ({ logicalId, resourceType: 'Example.Resource' })
+
+describe('stackGraph', () => {
+	const toSnapshot = (resources: ReadonlyArray<EvaluatedResource>) =>
+		buildSnapshot(stackGraph(resources))
+
+	test('names edges by the logicalId of the upstream resource', () => {
+		const snapshot = toSnapshot([
+			evaluated('a', { upstream: ['space/b', 'space/b'] }),
+			evaluated('b'),
+		])
+
+		expect(snapshot).toStrictEqual({
+			nodes: [resourceNode('a'), resourceNode('b')],
+			edges: [{ from: 'a', to: 'b' }],
+		})
+	})
+
+	test('has no edge for a resource without bindings', () => {
+		expect(toSnapshot([evaluated('a')])).toStrictEqual({ nodes: [resourceNode('a')], edges: [] })
+	})
+
+	test('adds one Viewer node for the resources that serve assets', () => {
+		const snapshot = toSnapshot([
+			evaluated('a', { servesAssets: true }),
+			evaluated('b', { servesAssets: true }),
+		])
+
+		expect(snapshot.nodes).toContainEqual({
+			logicalId: 'Viewer',
+			resourceType: 'Cloudflare.Workers.Assets',
+		})
+		expect(snapshot.nodes).toHaveLength(3)
+		expect(snapshot.edges).toStrictEqual([
+			{ from: 'a', to: 'Viewer' },
+			{ from: 'b', to: 'Viewer' },
+		])
+	})
+
+	test('fails on an upstream resource that is not in the stack', () => {
+		expect(() => toSnapshot([evaluated('a', { upstream: ['other/x'] })])).toThrow('a -> other/x')
+	})
+})
+
+describe('compareSnapshots', () => {
+	const committed = {
+		nodes: [resourceNode('a'), resourceNode('b')],
+		edges: [{ from: 'a', to: 'b' }],
+	}
+
+	test('finds no difference regardless of order', () => {
+		expect(
+			compareSnapshots(committed, { ...committed, nodes: committed.nodes.toReversed() }),
+		).toEqual([])
+	})
+
+	test('lists added and removed nodes and edges', () => {
+		const generated = {
+			nodes: [resourceNode('a'), resourceNode('c')],
+			edges: [{ from: 'a', to: 'c' }],
+		}
+
+		expect(compareSnapshots(committed, generated)).toEqual([
+			'added node c (Example.Resource)',
+			'added edge a -> c',
+			'removed node b (Example.Resource)',
+			'removed edge a -> b',
+		])
+	})
+
+	test('reports a changed resource type', () => {
+		const generated = {
+			...committed,
+			nodes: [resourceNode('a'), { logicalId: 'b', resourceType: 'Example.Other' }],
+		}
+
+		expect(compareSnapshots(committed, generated)).toEqual([
+			'added node b (Example.Other)',
+			'removed node b (Example.Resource)',
+		])
+	})
+})
+
+describe('generate-snapshot and check-snapshot', { timeout: 60_000 }, () => {
 	const root = mkdtempSync(join(tmpdir(), 'retort-snapshot-'))
-	const script = resolve('scripts/generate-snapshot.ts')
+	const fixture = resolve('scripts/fixtures/stack.ts')
 
 	afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-	const generate = (
-		files: Record<string, unknown>,
-		args: ReadonlyArray<string> = [],
-		environment: Record<string, string> = {},
-	) => {
+	const workspace = () => {
 		const cwd = mkdtempSync(join(root, 'run-'))
-		Object.entries(files).forEach(([path, content]) => {
-			mkdirSync(dirname(join(cwd, path)), { recursive: true })
-			writeFileSync(join(cwd, path), JSON.stringify(content))
-		})
-		const { ALCHEMY_STAGE: _, ...inherited } = process.env
-		const { status, stderr } = spawnSync('bun', [script, ...args], {
-			cwd,
-			encoding: 'utf8',
-			env: { ...inherited, ...environment },
-		})
 		const output = join(cwd, 'infra.snapshot.json')
+		const run = (script: string, stackModule: string) =>
+			spawnSync('bun', [resolve('scripts', script), stackModule], {
+				cwd,
+				encoding: 'utf8',
+				env: { ...process.env, HOME: cwd },
+			})
 
 		return {
-			status,
-			stderr,
-			snapshot: existsSync(output) ? JSON.parse(readFileSync(output, 'utf8')) : undefined,
+			cwd,
+			output,
+			generate: (stackModule = fixture) => run('generate-snapshot.ts', stackModule),
+			check: (stackModule = fixture) => run('check-snapshot.ts', stackModule),
 		}
 	}
 
-	const resource = (logicalId: string, extra: object = {}) => ({
-		logicalId,
-		resourceType: 'Example.Resource',
-		bindings: [],
-		...extra,
-	})
-
-	const snapshotOf = (logicalId: string) => ({
-		nodes: [{ logicalId, resourceType: 'Example.Resource' }],
-		edges: [],
-	})
-
-	const twoStages = {
-		'.alchemy/state/s/dev/a.json': resource('a'),
-		'.alchemy/state/s/prod/b.json': resource('b'),
+	const fixtureSnapshot = {
+		nodes: [
+			{ logicalId: 'Api', resourceType: 'Test.Thing' },
+			{ logicalId: 'Queue', resourceType: 'Test.Thing' },
+			{ logicalId: 'Store', resourceType: 'Test.Thing' },
+			{ logicalId: 'Viewer', resourceType: 'Cloudflare.Workers.Assets' },
+		],
+		edges: [
+			{ from: 'Api', to: 'Queue' },
+			{ from: 'Api', to: 'Store' },
+			{ from: 'Api', to: 'Viewer' },
+		],
 	}
 
-	test('writes a snapshot without props or output values', () => {
-		const result = generate({
-			'.alchemy/state/stack/stage/a.json': resource('a', {
-				attr: { accountId: 'leaked' },
-				props: { env: 'leaked' },
-			}),
-			'.alchemy/state/stack/stage/__stack_output__.json': { url: 'leaked' },
-		})
+	test('writes the graph of the evaluated stack, ignoring binding names', () => {
+		const { output, generate, check } = workspace()
 
-		expect(result.snapshot).toStrictEqual(snapshotOf('a'))
+		expect(generate().status).toBe(0)
+		expect(JSON.parse(readFileSync(output, 'utf8'))).toStrictEqual(fixtureSnapshot)
+		expect(check().status).toBe(0)
 	})
 
-	test.each([
-		['--stage', ['--stage', 'prod'], {}],
-		['$ALCHEMY_STAGE', [], { ALCHEMY_STAGE: 'prod' }],
-		['--stage over $ALCHEMY_STAGE', ['--stage', 'prod'], { ALCHEMY_STAGE: 'dev' }],
-	])('reads only the stage picked by %s', (_, args, environment) => {
-		expect(generate(twoStages, args, environment).snapshot).toStrictEqual(snapshotOf('b'))
-	})
+	test('check-snapshot lists the differences and leaves the file alone', () => {
+		const { output, check } = workspace()
+		const stale = JSON.stringify({ ...fixtureSnapshot, edges: [{ from: 'Queue', to: 'Store' }] })
+		writeFileSync(output, stale)
 
-	test('tells stacks that share a stage name apart with --stack', () => {
-		const result = generate(
-			{
-				'.alchemy/state/first/dev/a.json': resource('a'),
-				'.alchemy/state/second/dev/b.json': resource('b'),
-			},
-			['--stack', 'second', '--stage', 'dev'],
-		)
-
-		expect(result.snapshot).toStrictEqual(snapshotOf('b'))
-	})
-
-	test.each([
-		['the root is missing', {}, /\.alchemy\/state not found/],
-		[
-			'the root has no state file',
-			{ '.alchemy/state/__stack_output__.json': {} },
-			/No deployed resources/,
-		],
-		['several stages match', twoStages, /Several stages match[^]*s\/dev[^]*s\/prod/],
-		['a state file is invalid', { '.alchemy/state/s/dev/a.json': {} }, /Failed to parse/],
-	])('fails and writes nothing when %s', (_, files, message) => {
-		const result = generate(files)
+		const result = check()
 
 		expect(result.status).toBe(1)
-		expect(result.stderr).toMatch(message)
-		expect(result.snapshot).toBeUndefined()
+		expect(result.stderr).toContain('added edge Api -> Store')
+		expect(result.stderr).toContain('removed edge Queue -> Store')
+		expect(result.stderr).toContain('bun run generate-snapshot')
+		expect(readFileSync(output, 'utf8')).toBe(stale)
+	})
+
+	test('check-snapshot fails when there is no committed snapshot', () => {
+		const { output, check } = workspace()
+
+		expect(check().status).toBe(1)
+		expect(existsSync(output)).toBe(false)
+	})
+
+	test.each([
+		['is missing', undefined],
+		['does not export a stack', 'export default 1'],
+		['throws', 'throw new Error("broken stack")'],
+	])('writes nothing when the stack module %s', (_, source) => {
+		const { cwd, output, generate } = workspace()
+		const stackModule = join(cwd, 'stack.ts')
+		if (source !== undefined) {
+			writeFileSync(stackModule, source)
+		}
+
+		expect(generate(stackModule).status).toBe(1)
+		expect(existsSync(output)).toBe(false)
 	})
 })

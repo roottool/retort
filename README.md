@@ -82,10 +82,11 @@ the graph.
 If you skip the deploy/parse steps, the app falls back to a small built-in dummy graph
 (same shape as the sample stack) so the viewer still renders something out of the box.
 
-## Checking a diagram against the deployment
+## Checking a diagram against the stack
 
-`infra.retort` is a hand-written diagram of the stack. Each line is a chain of resource
-`logicalId`s joined by `->`. Blank lines and lines starting with `#` are ignored.
+`infra.retort` is a hand-written diagram of the stack in `alchemy.run.ts`. Each line is a
+chain of resource `logicalId`s joined by `->`. Blank lines and lines starting with `#` are
+ignored.
 
 ```
 Api -> Auth -> Db
@@ -100,12 +101,14 @@ doesn't have, is a type error on that name. Leaving something out is not an erro
 infra.retort(2,16): error TS2339: Property 'Sessions' does not exist on type 'ConnectionsFrom_Auth'.
 ```
 
-Regenerate the snapshot after a deploy changes the stack. It reads one stage from
-`.alchemy/state/`, picked by `--stage` and `--stack` the same way as `parse-alchemy` (see
-[Scripts](#scripts)).
+The snapshot comes from evaluating `alchemy.run.ts`, so it needs no deploy and no
+Cloudflare credentials, and a diagram can be checked while you are still writing the stack.
+Regenerate it after changing the stack. `check-snapshot` writes nothing and exits 1 with
+the differences when the committed file is out of date, which is what you want in CI.
 
 ```bash
-bun run generate-snapshot --stage "dev_$USER"
+bun run generate-snapshot
+bun run check-snapshot
 ```
 
 The check is a TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
@@ -130,14 +133,15 @@ For the same errors in VS Code (1.126 or later):
 | `bun run build`             | Build for production                                         |
 | `bun run preview`           | Preview the production build                                 |
 | `bun run parse-alchemy`     | Regenerate `src/graph.generated.json` from `.alchemy/state/` |
-| `bun run generate-snapshot` | Regenerate `infra.snapshot.json` from `.alchemy/state/`      |
+| `bun run generate-snapshot` | Regenerate `infra.snapshot.json` from `alchemy.run.ts`       |
+| `bun run check-snapshot`    | Check that `infra.snapshot.json` matches `alchemy.run.ts`    |
 | `bun run typecheck`         | Type-check the code and `infra.retort`                       |
 | `bun run test`              | Run the test suite (`vitest`)                                |
 | `bun run lint`              | Lint `src/`, `scripts/` and `packages/` (`oxlint`)           |
 | `bun run format`            | Format the repo (`oxfmt`)                                    |
 
-`parse-alchemy` and `generate-snapshot` read one stage at a time. Without `--stage` they use
-`$ALCHEMY_STAGE`, or the only stage there is; if several match, they list them and stop.
+`parse-alchemy` reads one stage at a time. Without `--stage` it uses `$ALCHEMY_STAGE`, or
+the only stage there is; if several match, it lists them and stops.
 `--stack` tells apart stacks that share a stage name.
 
 ## How the graph is derived
