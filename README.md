@@ -11,11 +11,12 @@ Under the hood, `retort` reads the deployment state of a Cloudflare stack manage
 [Alchemy](https://alchemy.run) (Infrastructure-as-Effects), extracts a dependency graph of
 the cloud resources, and renders it with [Effect UI](https://ui.effect.website) (the
 experimental `effect/ui` frontend framework). Both are built on
-[Effect](https://effect.website), the TypeScript functional ecosystem — which is also
-where the name comes from: Alchemy's own
-metaphor is a _retort_, the vessel used in distillation. The graph leans into that metaphor
-visually too: nodes render as flasks filled with a gradient liquid, and dependency edges
-carry a flowing droplet animation.
+[Effect](https://effect.website), the TypeScript functional ecosystem.
+
+The name is a play on alchemy: a _retort_ is a vessel used in distillation, and also what
+the retort pouch, a sealed ready-made meal, is named after. The graph leans into the
+distillation side: nodes render as flasks filled with a gradient liquid, and dependency
+edges carry a flowing droplet animation.
 
 ## History
 
