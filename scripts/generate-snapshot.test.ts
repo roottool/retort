@@ -48,13 +48,22 @@ describe('generate-snapshot', () => {
 
 	afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-	const generate = (files: Record<string, unknown>) => {
+	const generate = (
+		files: Record<string, unknown>,
+		args: ReadonlyArray<string> = [],
+		environment: Record<string, string> = {},
+	) => {
 		const cwd = mkdtempSync(join(root, 'run-'))
 		Object.entries(files).forEach(([path, content]) => {
 			mkdirSync(dirname(join(cwd, path)), { recursive: true })
 			writeFileSync(join(cwd, path), JSON.stringify(content))
 		})
-		const { status, stderr } = spawnSync('bun', [script, 'state'], { cwd, encoding: 'utf8' })
+		const { ALCHEMY_STAGE: _, ...inherited } = process.env
+		const { status, stderr } = spawnSync('bun', [script, ...args], {
+			cwd,
+			encoding: 'utf8',
+			env: { ...inherited, ...environment },
+		})
 		const output = join(cwd, 'infra.snapshot.json')
 
 		return {
@@ -71,30 +80,57 @@ describe('generate-snapshot', () => {
 		...extra,
 	})
 
+	const snapshotOf = (logicalId: string) => ({
+		nodes: [{ logicalId, resourceType: 'Example.Resource' }],
+		edges: [],
+	})
+
+	const twoStages = {
+		'.alchemy/state/s/dev/a.json': resource('a'),
+		'.alchemy/state/s/prod/b.json': resource('b'),
+	}
+
 	test('writes a snapshot without props or output values', () => {
 		const result = generate({
-			'state/stack/stage/a.json': resource('a', {
+			'.alchemy/state/stack/stage/a.json': resource('a', {
 				attr: { accountId: 'leaked' },
 				props: { env: 'leaked' },
 			}),
-			'state/stack/stage/__stack_output__.json': { url: 'leaked' },
+			'.alchemy/state/stack/stage/__stack_output__.json': { url: 'leaked' },
 		})
 
-		expect(result.snapshot).toStrictEqual({
-			nodes: [{ logicalId: 'a', resourceType: 'Example.Resource' }],
-			edges: [],
-		})
+		expect(result.snapshot).toStrictEqual(snapshotOf('a'))
 	})
 
 	test.each([
-		['the root is missing', {}, /not found/],
-		['the root has no state file', { 'state/__stack_output__.json': {} }, /No Alchemy state/],
+		['--stage', ['--stage', 'prod'], {}],
+		['$ALCHEMY_STAGE', [], { ALCHEMY_STAGE: 'prod' }],
+		['--stage over $ALCHEMY_STAGE', ['--stage', 'prod'], { ALCHEMY_STAGE: 'dev' }],
+	])('reads only the stage picked by %s', (_, args, environment) => {
+		expect(generate(twoStages, args, environment).snapshot).toStrictEqual(snapshotOf('b'))
+	})
+
+	test('tells stacks that share a stage name apart with --stack', () => {
+		const result = generate(
+			{
+				'.alchemy/state/first/dev/a.json': resource('a'),
+				'.alchemy/state/second/dev/b.json': resource('b'),
+			},
+			['--stack', 'second', '--stage', 'dev'],
+		)
+
+		expect(result.snapshot).toStrictEqual(snapshotOf('b'))
+	})
+
+	test.each([
+		['the root is missing', {}, /\.alchemy\/state not found/],
 		[
-			'stages are mixed',
-			{ 'state/s/dev/a.json': resource('a'), 'state/s/prod/a.json': resource('a') },
-			/Duplicate/,
+			'the root has no state file',
+			{ '.alchemy/state/__stack_output__.json': {} },
+			/No deployed resources/,
 		],
-		['a state file is invalid', { 'state/s/dev/a.json': {} }, /Failed to parse/],
+		['several stages match', twoStages, /Several stages match[^]*s\/dev[^]*s\/prod/],
+		['a state file is invalid', { '.alchemy/state/s/dev/a.json': {} }, /Failed to parse/],
 	])('fails and writes nothing when %s', (_, files, message) => {
 		const result = generate(files)
 

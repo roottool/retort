@@ -2,10 +2,10 @@
 
 A web page that shows you the infrastructure that is currently serving it.
 
-Deploy the sample stack, open the URL, and by default you're looking at a live diagram of
-the exact Cloudflare resources rendering that diagram in front of you — the `Api` Worker
-serves this viewer as a static asset, and the viewer's own default graph is that same
-Worker's deployment state.
+Deploy the sample stack, feed its state back into a rebuild and redeploy, open the URL, and
+you're looking at a diagram of the exact Cloudflare resources rendering that diagram in front
+of you — the `Api` Worker serves this viewer as a static asset, and the graph built into the
+viewer comes from that same Worker's deployment state.
 
 Under the hood, `retort` reads the deployment state of a Cloudflare stack managed by
 [Alchemy](https://alchemy.run) (Infrastructure-as-Effects), extracts a dependency graph of
@@ -31,7 +31,8 @@ state, extracts a dependency graph of your cloud resources (which resource binds
 which), and renders it as an interactive diagram in the browser.
 
 The sample stack's `Api` Worker also serves this project's own built viewer as a static
-asset (see `alchemy.run.ts`) — so once deployed, the graph it shows by default is its own.
+asset (see `alchemy.run.ts`) — so once rebuilt and redeployed with its parsed state, the graph
+it shows is its own.
 
 ## Scope
 
@@ -59,8 +60,13 @@ bun run build
 # `live_$USER` stage, so name the stage to keep updating a `dev_$USER` stack.
 bunx alchemy deploy --stage "dev_$USER"
 
-# Read .alchemy/state/**/*.json and write src/graph.generated.json.
-bun run parse-alchemy
+# Read that stage's files under .alchemy/state/ and write src/graph.generated.json.
+bun run parse-alchemy --stage "dev_$USER"
+
+# The graph is embedded into the bundle at build time (import.meta.glob), so
+# rebuild and redeploy to the same stage to show it on the deployed page.
+bun run build
+bunx alchemy deploy --stage "dev_$USER"
 
 # Start the dev server (hot-reloading; separate from the static build above).
 bun run dev
@@ -93,12 +99,12 @@ doesn't have, is a type error on that name. Leaving something out is not an erro
 infra.retort(2,16): error TS2339: Property 'Sessions' does not exist on type 'ConnectionsFrom_Auth'.
 ```
 
-Regenerate the snapshot after a deploy changes the stack. The script reads
-`.alchemy/state/` by default; pass a single stack/stage directory if you have several.
+Regenerate the snapshot after a deploy changes the stack. It reads one stage from
+`.alchemy/state/`, picked by `--stage` and `--stack` the same way as `parse-alchemy` (see
+[Scripts](#scripts)).
 
 ```bash
-bun run generate-snapshot
-bun run generate-snapshot .alchemy/state/MyApp/dev_$USER
+bun run generate-snapshot --stage "dev_$USER"
 ```
 
 The check is a TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
@@ -128,6 +134,10 @@ For the same errors in VS Code (1.126 or later):
 | `bun run test`              | Run the test suite (`vitest`)                                |
 | `bun run lint`              | Lint `src/`, `scripts/` and `packages/` (`oxlint`)           |
 | `bun run format`            | Format the repo (`oxfmt`)                                    |
+
+`parse-alchemy` and `generate-snapshot` read one stage at a time. Without `--stage` they use
+`$ALCHEMY_STAGE`, or the only stage there is; if several match, they list them and stop.
+`--stack` tells apart stacks that share a stage name.
 
 ## How the graph is derived
 
@@ -171,7 +181,8 @@ demo of the graph it renders:
 ## Known limitations
 
 - No file-watching / live reload of `.alchemy/state/` yet; re-run `bun run parse-alchemy`
-  after each deploy.
+  after each deploy. The deployed page shows the new graph only after another
+  `bun run build` and `alchemy deploy`.
 
 ## Related projects
 

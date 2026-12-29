@@ -21,9 +21,7 @@ export const buildSnapshot = ({ nodes, edges }: Graph): Snapshot => {
 	const duplicates = findDuplicates(logicalIds)
 
 	if (Array.isArrayNonEmpty(duplicates)) {
-		throw new Error(
-			`Duplicate logicalId(s): ${duplicates.join(', ')}. Point at a single stack/stage directory.`,
-		)
+		throw new Error(`Duplicate logicalId(s): ${duplicates.join(', ')}.`)
 	}
 
 	const dangling = Array.filter(
