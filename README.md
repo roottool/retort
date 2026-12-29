@@ -21,8 +21,7 @@ carry a flowing droplet animation.
 
 The first version was built with [Foldkit](https://foldkit.dev) and later moved to
 `effect/ui`, which ships inside the `effect` package. The graph Schema (`src/schema.ts`)
-and the layout calculation (`src/layout.ts`) did not change in the move, and the last
-version before it is at the git tag `pre-effect-ui`.
+and the layout calculation (`src/layout.ts`) did not change in the move.
 
 ## What it does
 
