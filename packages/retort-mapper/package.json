@@ -1,0 +1,19 @@
+{
+	"name": "retort-mapper",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"typescript": {
+		"contentMapper": {
+			"compilerOptions": [],
+			"dynamicConfig": true,
+			"exec": [
+				"bun",
+				"server.ts"
+			],
+			"extensions": [
+				".retort"
+			]
+		}
+	}
+}

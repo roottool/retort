@@ -1,0 +1,4 @@
+# Deployed resource diagram, checked against infra.snapshot.json
+Api -> Auth -> Db
+Api -> Sessions
+Api -> Viewer
