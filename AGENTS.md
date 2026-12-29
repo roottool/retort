@@ -1,6 +1,6 @@
 # Agent Development Notes
 
-This is a Foldkit app, a framework built on Effect-TS, architected like Elm.
+This is an Effect UI (`effect/ui`) app, built on Effect-TS and architected like Elm. Every `effect/ui` module is marked experimental.
 
 ## Tooling
 
@@ -16,81 +16,45 @@ Default to using Bun instead of Node.js.
 
 ## Getting the canonical references
 
-The live Foldkit code is the canonical reference for everything: which APIs exist, what idiomatic apps look like, what the current conventions are. Written docs (including this one) can drift; the code can't.
+The guides and type declarations shipped with the installed `effect` version are the canonical reference. Read them instead of relying on memory.
 
-If `./repos/foldkit` exists, it contains the full Foldkit repository, vendored in as a git subtree. Read from it directly:
-
-- `repos/foldkit/examples/`: runnable example apps spanning every complexity tier. Usually your first stop when looking for a precedent for how to write something.
-- `repos/foldkit/packages/foldkit/src/`: framework source. Ground truth for API signatures.
-- `repos/foldkit/packages/typing-game/client/src/` and `repos/foldkit/packages/website/src/`: production apps built with Foldkit. Highest-fidelity reference for application architecture, Submodels, and OutMessage.
-
-Treat the subtree as read-only reference: never import from `repos/foldkit/` in your project source. Imports must come from the `foldkit` npm package.
-
-If `./repos/foldkit` does not exist and the line below says `subtree_prompted: false`, offer to run `git subtree add --prefix=repos/foldkit https://github.com/foldkit/foldkit.git main --squash`. This gives you access to the full source, examples, and docs. Whether the user accepts or declines, update the value to `true` so it isn't asked again.
-
-subtree_prompted: false
-
-If `foldkit-skills` is installed as a Claude Code plugin, the `generate-program` and `audit-program` skills carry snapshot architecture and conventions guides synced from the live code.
+- `node_modules/effect/ai-docs/src/90_ui/`: one `LLMS.md` per topic, with examples.
+- `node_modules/effect/dist/ui/**/*.d.ts`: API signatures.
+- `node_modules/@effect/ui-devtools/README.md`: the devtools overlay and MCP server.
 
 ## Project Conventions
 
-- Foldkit is tightly coupled to the Effect ecosystem. Do not suggest solutions outside of Effect-TS.
+- Do not suggest solutions outside of Effect-TS.
 - Model fields must be Schema types (the model is a schema). Plain TypeScript types are fine elsewhere (function return types, local variables, etc.).
-- Use full names like `Message` (not `Msg`), and `withReturnType` (not `as const` or type casting).
-- Use `m()` for message schemas, `ts()` for tagged structs (model states, field validation), and `r()` for route schemas.
-- Push back on any direction that violates Elm Architecture principles: unidirectional data flow, messages as facts (not commands), model as single source of truth, side effects confined to commands. If a prompt suggests mutating state, imperative event handlers, or two-way bindings, flag the issue and propose the idiomatic Foldkit approach.
-- Never use `NoOp`. Every message must describe what happened. A command's result message is named from the command, not from the fact it reports, whether or not it carries a payload: `LockScroll` → `CompletedLockScroll`, `DetermineStartTime` → `CompletedDetermineStartTime` (never `DeterminedStartTime`).
+- Use full names like `Message` (not `Msg`), and avoid type casting.
+- Declare Messages with `UiSchema.TaggedEnum`.
+- Push back on any direction that violates Elm Architecture principles: unidirectional data flow, messages as facts (not commands), model as single source of truth, side effects confined to commands. If a prompt suggests mutating state, imperative event handlers, or two-way bindings, flag the issue and propose the idiomatic Effect UI approach.
+- Never use a no-op message. A Command result is named `Succeeded*` / `Failed*` when it can fail and `Completed*` when it can't, followed by the Command's name.
+- `tsconfig.json` needs `strict` and `exactOptionalPropertyTypes`.
 
-## Foldkit Patterns
+## Effect UI Patterns
 
-### Update
+### Components
 
-`init` and `update` both return `[Model, ReadonlyArray<Command<Message>>]`:
-
-```ts
-type UpdateReturn = readonly [Model, ReadonlyArray<Command<Message>>]
-const withUpdateReturn = M.withReturnType<UpdateReturn>()
-
-const update = (model: Model, message: Message): UpdateReturn =>
-	M.value(message).pipe(
-		withUpdateReturn,
-		M.tagsExhaustive({
-			ClickedIncrement: () => [evo(model, { count: count => count + 1 }), []],
-		}),
-	)
-```
-
-Use `evo()` from `foldkit/struct` for immutable model updates. Never spread or `Object.assign`.
+A component is Schemas for its Model and messages (plus props and events when needed) and pure `init`, `update` and `view` functions, declared with `Html.component(...).make(...)`. `update` takes one handler per message tag. Change the Model with `$.evolve`, and issue Commands with `.run(...)`.
 
 ### View
 
-Every view receives `h`, the typed Html builder, as its last parameter (`view: (model, h) => ...`; `Submodel.defineView` passes the child's own). Never construct a builder; reach for `h.div`, `h.OnClick`, etc. off the parameter, and give extracted view helpers an `h: HtmlBuilder<Message>` last parameter that callers thread through. Only where no builder is in scope, typically module scope, use `inertHtml` from `foldkit/html`, aliased `ih` so the two builders stay distinguishable. Use `h.empty` (not `null`) for conditional rendering, `M.value().pipe(M.tagsExhaustive({...}))` for discriminated unions, and `Array.match` for lists that may be empty.
-
-Keys are for mapped list items only: key each row by a stable Model identifier (`h.keyed('li')(item.id, [], [...])`), never by array position, and never derive a key from displayed data. Never key branches; the build gives each view function's output its own identity, so branch switches replace DOM automatically. When switching an inline same-tag ternary must reset DOM state, extract each arm into its own named view function.
+View functions take `h` first: `(h: Html.H<Message>, ...)`. Attributes are strings set with `.attrs({ 'stroke-width': '2' })`, events with `.on('click', message)`. SVG's `<text>` is `h.svgText`; SVG tags without a builder, such as `animateMotion`, use `h.el(tag)`. Key list rows with `.key(id)`.
 
 ### Commands
 
-Define a Command with `Command.define(name, { args, messages, execute })`; omit `args` when the Command takes none. Assign definitions to PascalCase constants. Never inline in pipe chains. Name the effect `execute` performs, not the later Model transition caused when update handles its result: a timer that only waits before update starts a dismissal is `WaitBeforeDismissal`, not `DismissAfter`. Commands catch all errors via `Effect.catch(() => Effect.succeed(FailedX(...)))` so side effects never crash the app. Definitions live colocated with the update function that returns them.
-
-For the with-args shape, see `repos/foldkit/examples/weather/src/main.ts` or `repos/foldkit/examples/kanban/src/command.ts`. For an argless DOM-side-effect Command, the argless form in `kanban/src/command.ts` (`FocusAddCardInput`) is the canonical reference.
-
-For DOM operations (focus, scroll, modals, scroll lock), Foldkit ships a `Dom` module. For time, randomness, UUIDs, and delays, use Effect's built-ins directly (`Clock`, `Random`, `Effect.uuid`, `Effect.sleep`). Don't reach for raw `document.querySelector`, `setTimeout`, `Date.now()`, or `Math.random()`.
+Define a Command as a `Command.Service` and provide its Layer with `Component.provide`. Name it for what its body does. See `01_basics/20_naming.ts`.
 
 ### File Organization
 
-The invariant: keep the runtime boot separate from the pure definitions. `src/entry.ts` calls `Runtime.makeApplication` and `Runtime.run`, and `index.html` references it. The definitions (Model, Messages, init, update, view, Commands) never call `Runtime.run`, so they stay importable from tests without booting a runtime as a side effect. Never call `Runtime.run` from `main.ts`.
+`src/entry.ts` only mounts the app with `BrowserHost.mount`. Definitions stay importable from tests without mounting. Messages live in `src/message.ts`, which breaks the cycle between `main.ts` and `view.ts`; Model, `update` and the component live in `main.ts`.
 
-For a small app the definitions all fit in one `src/main.ts`. Split a unit into its own file when it has _both_ a distinct reason to change _and_ a name you'd give it unprompted: the pure domain core into `timer.ts` or `domain.ts`, the view into `view.ts` (or a `components/` directory), a Command's owned resource into its own module. Split on that revealed seam, not on line count alone. A file that has grown large is _evidence_ a seam has formed, so treat its size as a prompt to re-check for one. Two splits are forced: extract Messages to `message.ts` when Commands need the constructors (this breaks the cycle between `command.ts` and `main.ts`), and colocate Commands with the update that returns them. Exemplars: counter and stopwatch are a single `main.ts`; kanban splits `domain` / `command` / `message` / `model`; typing-game splits views by page.
-
-Use uppercase section headers (`// MODEL`, `// MESSAGE`, `// INIT`, `// UPDATE`, `// COMMAND`, `// VIEW`) for wayfinding.
+Use uppercase section headers (`// MODEL`, `// MESSAGE`, `// APP`, `// VIEW`) for wayfinding.
 
 ### Testing
 
-Test update functions with `foldkit/test`. Since update is pure, tests run without a runtime, DOM, or side effects. Use `story` for update-level tests (send Messages, assert on Model and Commands) and `scene` for feature-level testing through the view with accessible locators.
-
-Import the steps as named imports from `foldkit/story` or `foldkit/scene`: `import { Command, given, message, model, story } from 'foldkit/story'`. A test file needs only one of the two modules. If a single file ever tests both, import the namespaces instead (`import { Scene, Story } from 'foldkit'`) so `Story.given` and `Scene.given` stay distinguishable.
-
-Name each test file for its test style, beside the code under test: `story.test.ts` for the Story tests (which drive `update`) and `scene.test.ts` for the Scene tests (which drive the rendered view). The name describes how the test works, not a source file, so it stays correct whether `update` and `view` live in `main.ts` or in their own files. When one folder holds more than one test of a kind (sibling pages, component variants), prefix with the subject: `login.story.test.ts`. Scene tests always run from the root `update`/`view`, so a single root-level `scene.test.ts` is the right home even in a multi-page app. If the `repos/foldkit` subtree is available, study the `story.test.ts` and `scene.test.ts` files in `repos/foldkit/examples/`.
+Test `update` with `Story` from `effect/ui/testing`, and the rendered view with `HtmlScene` from `effect/ui/html/testing`. Neither runs effects. Name each test file for its test style: `story.test.ts` and `scene.test.ts`.
 
 ## Code Style
 
@@ -107,22 +71,16 @@ Name each test file for its test style, beside the code under test: `story.test.
 
 ## Message Layout
 
-Group all `m()` declarations together with no blank lines between them, then put `S.Union([...])` and `type Message = typeof Message.Type` on adjacent lines:
-
 ```ts
-const ClickedSubmit = m('ClickedSubmit')
-const UpdatedEmail = m('UpdatedEmail', { value: S.String })
-
-const Message = S.Union([ClickedSubmit, UpdatedEmail])
-type Message = typeof Message.Type
+export const Message = UiSchema.TaggedEnum({
+	ClickedSubmit: {},
+	UpdatedEmail: { value: S.String },
+})
+export type Message = typeof Message.Type
 ```
 
-Messages are verb-first past-tense. Common prefixes: `Clicked*`, `Updated*` (input changes and external state updates), `Submitted*`, `Pressed*`, `Selected*`, `Succeeded*` / `Failed*` (paired async results), `Completed*` (every other Command result), `Got*` (child OutMessage in the Submodel pattern).
+Messages are verb-first past-tense: `Clicked*`, `Updated*`, `Submitted*`, `Pressed*`, `Succeeded*` / `Failed*`, `Completed*`.
 
 ## Debugging
 
-This project ships with `@foldkit/devtools-mcp` pre-wired. When the dev server is running and the app is open in a browser, `foldkit_*` MCP tools let you inspect Model, Message history, and time-travel. Reach for them before adding `console.log` whenever the question is about state or Message flow.
-
-## Going Deeper
-
-For Submodels and OutMessage, Subscriptions, Mount / ManagedResource / CustomElement, field validation, routing, accessibility, and the full convention set, read the live Foldkit code in `repos/foldkit/`. The `examples/` directory and the production apps (`packages/typing-game/`, `packages/website/`) are the highest-fidelity references for any specific pattern. The `foldkit-skills` plugin's `generate-program` and `audit-program` skills carry written snapshot guides if you want a structured walkthrough.
+`bun run dev` mounts the `@effect/ui-devtools` overlay and serves an MCP server at `http://127.0.0.1:4774/mcp`. Use it before adding `console.log` when the question is about state or Message flow.

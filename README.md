@@ -9,9 +9,10 @@ Worker's deployment state.
 
 Under the hood, `retort` reads the deployment state of a Cloudflare stack managed by
 [Alchemy](https://alchemy.run) (Infrastructure-as-Effects), extracts a dependency graph of
-the cloud resources, and renders it with [Foldkit](https://foldkit.dev) (an Elm-like
-frontend framework). Both happen to be built on [Effect](https://effect.website), the
-TypeScript functional ecosystem — which is also where the name comes from: Alchemy's own
+the cloud resources, and renders it with [Effect UI](https://ui.effect.website) (the
+experimental `effect/ui` frontend framework). Both are built on
+[Effect](https://effect.website), the TypeScript functional ecosystem — which is also
+where the name comes from: Alchemy's own
 metaphor is a _retort_, the vessel used in distillation. The graph leans into that metaphor
 visually too: nodes render as flasks filled with a gradient liquid, and dependency edges
 carry a flowing droplet animation.
@@ -48,8 +49,9 @@ bun run build
 
 # Deploy the sample stack (KV Namespace + D1 Database + 2 Workers) to
 # Cloudflare. This writes local state files under .alchemy/state/ (gitignored
-# — they contain real account/resource identifiers).
-bunx alchemy deploy
+# — they contain real account/resource identifiers). `alchemy deploy` defaults to the
+# `live_$USER` stage, so name the stage to keep updating a `dev_$USER` stack.
+bunx alchemy deploy --stage "dev_$USER"
 
 # Read .alchemy/state/**/*.json and write src/graph.generated.json.
 bun run parse-alchemy
@@ -96,8 +98,8 @@ synthetic `Viewer` node and an edge pointing at it.
 
 ## Built on Effect — testing & devtools
 
-The viewer itself is as much a demo of Foldkit's Effect-based testing/devtools story as it
-is a demo of the graph it renders:
+The viewer itself is as much a demo of Effect UI's testing and devtools story as it is a
+demo of the graph it renders:
 
 - **Schema-validated at every boundary.** `scripts/parse-alchemy.ts` decodes each raw
   Alchemy state file with an Effect `Schema.Struct` before it ever becomes a node/edge —
@@ -105,18 +107,17 @@ is a demo of the graph it renders:
   leaking into `graph.generated.json`. `src/main.ts` decodes that generated file again at
   runtime with `Schema.decodeUnknownOption`, so a malformed or stale
   `graph.generated.json` falls back to `dummyGraph` instead of crashing the app.
-- **`update` tested with no DOM at all.** `src/story.test.ts` uses `foldkit/story`'s
-  `given`/`message`/`model` DSL to dispatch messages straight at the `update` function and
-  assert on the resulting model and emitted commands.
-- **`view` tested without a browser.** `src/scene.test.ts` uses `foldkit/scene`'s
-  `click`/`selector`/`text` DSL to drive the real `view` + `update` pair under
-  `happy-dom` and assert on rendered output — e.g. clicking `#Bucket` and checking the
-  detail panel text.
-- **Time-travel devtools, live.** `src/entry.ts` wires `@foldkit/devtools`'s `overlay`
-  into the running app, giving Elm-style time travel in the browser. The
-  `foldkit-devtools` MCP server (`.mcp.json`) exposes the same runtime to AI agents: list
-  dispatched messages, replay to any keyframe, diff two models, or dispatch synthetic
-  messages, all without adding a single `console.log`.
+- **`update` tested with no DOM at all.** `src/story.test.ts` uses `Story` from
+  `effect/ui/testing` to send messages straight to the component's `update` and assert on
+  the resulting model and pending commands.
+- **`view` tested without a browser.** `src/scene.test.ts` uses `HtmlScene` from
+  `effect/ui/html/testing` to drive the real `view` + `update` pair and assert on the
+  rendered view — e.g. clicking the `Sessions` node and checking the detail text.
+- **Time-travel devtools, live.** The `@effect/ui-devtools` Vite plugin (`vite.config.ts`)
+  mounts an inspector overlay during `bun run dev` only; production builds don't include
+  it. The same plugin serves an MCP server at `http://127.0.0.1:4774/mcp` so AI agents can
+  list messages, inspect and diff models, and time-travel. Dispatching messages from an
+  agent is off unless the plugin is given `dispatch: true`.
 
 ## Known limitations
 
@@ -135,14 +136,13 @@ graph. If you want a dashboard, look at these instead:
 - [pkishorez/monorepo — alchemy-console](https://github.com/pkishorez/monorepo/tree/main/apps/alchemy-console) —
   a multi-store console for browsing remote state and safely deleting stages.
 
-Neither draws a dependency graph, and neither is built on Foldkit.
+Neither draws a dependency graph, and neither is built on Effect UI.
 
 ## Versions
 
-Built and deployed against `alchemy` 2.0.0-beta.67 and `foldkit` 0.137.0
-(September 2026). Alchemy is still in beta and Foldkit is pre-1.0; both
-change quickly and nothing here has been re-tested against newer releases.
-If it stops working, pin to those versions.
+Built and deployed against `alchemy` 2.0.0-beta.88 and `effect` 4.2.2 (December 2026).
+Alchemy is still in beta and `effect/ui` is experimental; both change quickly. If it
+stops working, pin to those versions.
 
 ## License
 

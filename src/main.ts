@@ -1,10 +1,11 @@
 import { Option, Schema as S, pipe } from 'effect'
-import type { Command, Runtime } from 'foldkit'
-import { m } from 'foldkit/message'
-import { evo } from 'foldkit/struct'
+import { Head } from 'effect/ui'
+import { Html } from 'effect/ui/html'
 
 import { dummyGraph } from './dummyGraph'
+import { Message } from './message'
 import { Graph } from './schema'
+import { view } from './view'
 
 // MODEL
 
@@ -13,13 +14,6 @@ export const Model = S.Struct({
 	selectedNodeId: S.Option(S.String),
 })
 export type Model = typeof Model.Type
-
-// MESSAGE
-
-export const ClickedNode = m('ClickedNode', { id: S.String })
-
-export const Message = S.Union([ClickedNode])
-export type Message = typeof Message.Type
 
 // INIT
 
@@ -47,16 +41,17 @@ const resolveGraph = (): Graph =>
 		Option.getOrElse(() => dummyGraph),
 	)
 
-export const init: Runtime.ApplicationInit<Model, Message> = () => [
-	makeInitialModel(resolveGraph()),
-	[],
-]
+// APP
 
-// UPDATE
-
-type UpdateReturn = readonly [Model, ReadonlyArray<Command.Command<Message>>]
-
-export const update = (model: Model, message: Message): UpdateReturn => [
-	evo(model, { selectedNodeId: () => Option.some(message.id) }),
-	[],
-]
+export const App = Html.component({
+	name: 'App',
+	model: Model,
+	message: Message,
+}).make({
+	init: () => makeInitialModel(resolveGraph()),
+	update: {
+		ClickedNode: ($, { id }) => $.evolve({ selectedNodeId: Option.some(id) }),
+	},
+	head: () => [Head.title('retort — the infra serving this page')],
+	view,
+})

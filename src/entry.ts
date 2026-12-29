@@ -1,19 +1,6 @@
-import { overlay } from '@foldkit/devtools'
-import { Runtime } from 'foldkit'
+import { Effect, Layer } from 'effect'
+import { BrowserHost } from 'effect/ui/html'
 
-import { Message, Model, init, update } from './main'
-import { view } from './view'
+import { App } from './main'
 
-const application = Runtime.makeApplication({
-	Model,
-	init,
-	update,
-	view,
-	container: document.getElementById('root'),
-	devTools: {
-		overlay,
-		Message,
-	},
-})
-
-Runtime.run(application)
+BrowserHost.mount(App, {}, document.getElementById('root')!).pipe(Layer.launch, Effect.runFork)
