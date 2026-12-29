@@ -2,10 +2,10 @@
 
 A web page that shows you the infrastructure that is currently serving it.
 
-Deploy the sample stack, open the URL, and by default you're looking at a live diagram of
-the exact Cloudflare resources rendering that diagram in front of you — the `Api` Worker
-serves this viewer as a static asset, and the viewer's own default graph is that same
-Worker's deployment state.
+Deploy the sample stack, feed its state back into a rebuild and redeploy, open the URL, and
+you're looking at a diagram of the exact Cloudflare resources rendering that diagram in front
+of you — the `Api` Worker serves this viewer as a static asset, and the graph built into the
+viewer comes from that same Worker's deployment state.
 
 Under the hood, `retort` reads the deployment state of a Cloudflare stack managed by
 [Alchemy](https://alchemy.run) (Infrastructure-as-Effects), extracts a dependency graph of
@@ -31,7 +31,8 @@ state, extracts a dependency graph of your cloud resources (which resource binds
 which), and renders it as an interactive diagram in the browser.
 
 The sample stack's `Api` Worker also serves this project's own built viewer as a static
-asset (see `alchemy.run.ts`) — so once deployed, the graph it shows by default is its own.
+asset (see `alchemy.run.ts`) — so once rebuilt and redeployed with its parsed state, the graph
+it shows is its own.
 
 ## Scope
 
@@ -61,6 +62,11 @@ bunx alchemy deploy --stage "dev_$USER"
 
 # Read .alchemy/state/**/*.json and write src/graph.generated.json.
 bun run parse-alchemy
+
+# The graph is embedded into the bundle at build time (import.meta.glob), so
+# rebuild and redeploy to the same stage to show it on the deployed page.
+bun run build
+bunx alchemy deploy --stage "dev_$USER"
 
 # Start the dev server (hot-reloading; separate from the static build above).
 bun run dev
@@ -130,7 +136,8 @@ demo of the graph it renders:
 ## Known limitations
 
 - No file-watching / live reload of `.alchemy/state/` yet; re-run `bun run parse-alchemy`
-  after each deploy.
+  after each deploy. The deployed page shows the new graph only after another
+  `bun run build` and `alchemy deploy`.
 
 ## Related projects
 
