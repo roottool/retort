@@ -104,12 +104,15 @@ infra.retort(2,16): error TS2339: Property 'Sessions' does not exist on type 'Co
 The snapshot comes from evaluating `alchemy.run.ts`, so it needs no deploy and no
 Cloudflare credentials, and a diagram can be checked while you are still writing the stack.
 Regenerate it after changing the stack. `check-snapshot` writes nothing and exits 1 with
-the differences when the committed file is out of date, which is what you want in CI.
+the differences when the committed file is out of date.
 
 ```bash
 bun run generate-snapshot
 bun run check-snapshot
 ```
+
+CI runs `typecheck` and `check-snapshot` on every pull request, without Cloudflare
+credentials, so a false diagram or a stale snapshot turns the pull request red.
 
 The check is a TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
 (`packages/retort-mapper`). A content mapper is a program that `tsc` launches, so
