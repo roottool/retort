@@ -1,6 +1,7 @@
-import { Array, pipe, String } from 'effect'
+import { Array, pipe } from 'effect'
 
 import type { Snapshot } from './snapshot.ts'
+import type { Group, Name, Parse } from './syntax.ts'
 
 export const SpanMapKind = { Verbatim: 0, Atom: 1 } as const
 type SpanMapKind = (typeof SpanMapKind)[keyof typeof SpanMapKind]
@@ -13,61 +14,9 @@ export type Segment = readonly [
 	kind: SpanMapKind,
 ]
 
-export type Diagnostic = Readonly<{
-	messageText: string
-	start: number
-	length: number
-	code: number
-}>
-
-type Name = Readonly<{ text: string; start: number }>
-
 type Emitted = Readonly<{ text: string; mappings: ReadonlyArray<Segment> }>
 
-type Chain = Readonly<{
-	statements: Emitted
-	expression: Emitted
-}>
-
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
-const ARROW = '->'
-
-const emptyNameDiagnostic = (start: number): Diagnostic => ({
-	messageText: "Resource name expected around '->'.",
-	start,
-	length: 1,
-	code: 1,
-})
-
-const missingArrowDiagnostic = (name: Name): Diagnostic => ({
-	messageText: "'->' expected between resource names.",
-	start: name.start,
-	length: name.text.length,
-	code: 2,
-})
-
-const parseLine = (line: string, lineStart: number) => {
-	const trimmedLine = line.trim()
-
-	if (String.isEmpty(trimmedLine) || trimmedLine.startsWith('#')) {
-		return { names: [], diagnostics: [] }
-	}
-
-	const [, names] = Array.mapAccum(line.split(ARROW), lineStart, (partStart, part) => [
-		partStart + part.length + ARROW.length,
-		{ text: part.trim(), start: partStart + part.length - part.trimStart().length },
-	])
-	const lastColumn = lineStart + line.trimEnd().length - 1
-	const diagnostics = Array.flatMap(names, name => {
-		if (String.isEmpty(name.text)) {
-			return [emptyNameDiagnostic(Math.min(name.start, lastColumn))]
-		}
-
-		return /\s/.test(name.text) ? [missingArrowDiagnostic(name)] : []
-	})
-
-	return { names: Array.isArrayEmpty(diagnostics) ? names : [], diagnostics }
-}
 
 const shift = (mappings: ReadonlyArray<Segment>, offset: number): ReadonlyArray<Segment> =>
 	Array.map(mappings, ([virtualStart, virtualLength, originalStart, originalLength, kind]) => [
@@ -96,55 +45,37 @@ const concat = (...parts: ReadonlyArray<Emitted>): Emitted =>
 		mappings: [...whole.mappings, ...shift(part.mappings, whole.text.length)],
 	}))
 
-const access = ({ statements, expression }: Chain, name: Name): Chain => {
-	const binding = `step${name.start}`
-
+const connect = (source: string, name: Name, binding: string): Emitted => {
 	if (Object.hasOwn(Object.prototype, name.text)) {
-		return {
-			statements: concat(
-				statements,
-				synthesized(`const ${binding} = connected(`),
-				expression,
-				synthesized(', '),
-				quoted(name),
-				synthesized(');\n'),
-			),
-			expression: synthesized(binding),
-		}
+		return concat(
+			synthesized(`const ${binding} = connected(${source}, `),
+			quoted(name),
+			synthesized(');\n'),
+		)
 	}
 
 	if (IDENTIFIER.test(name.text)) {
-		return {
-			statements,
-			expression: concat(expression, synthesized('.'), verbatim(name.text, name)),
-		}
+		return concat(
+			synthesized(`const ${binding} = ${source}.`),
+			verbatim(name.text, name),
+			synthesized(';\n'),
+		)
 	}
 
-	return {
-		statements: concat(
-			statements,
-			synthesized('const { '),
-			quoted(name),
-			synthesized(`: ${binding} } = `),
-			expression,
-			synthesized(';\n'),
-		),
-		expression: synthesized(binding),
-	}
+	return concat(synthesized('const { '), quoted(name), synthesized(`: ${binding} } = ${source};\n`))
 }
 
-const emitLine = (names: ReadonlyArray<Name>): Emitted => {
-	if (Array.isReadonlyArrayEmpty(names)) {
-		return synthesized('')
-	}
+const ROOT_SOURCES: ReadonlyArray<string> = ['infra']
 
-	const { statements, expression } = Array.reduce(
-		names,
-		{ statements: synthesized(''), expression: synthesized('infra') },
-		access,
-	)
+const emitStatement = (groups: ReadonlyArray<Group>): Emitted => {
+	const [, steps] = Array.mapAccum(groups, ROOT_SOURCES, (sources, group) => [
+		Array.map(group, name => `step${name.start}_0`),
+		Array.flatMap(group, name =>
+			Array.map(sources, (source, index) => connect(source, name, `step${name.start}_${index}`)),
+		),
+	])
 
-	return concat(statements, expression, synthesized(';\n'))
+	return concat(synthesized('{\n'), ...Array.flatten(steps), synthesized('}\n'))
 }
 
 const declarations = ({ nodes, edges }: Snapshot): string => {
@@ -192,20 +123,17 @@ const declarations = ({ nodes, edges }: Snapshot): string => {
 	)
 }
 
-export const transform = (content: string, snapshot: Snapshot) => {
-	const [, lines] = Array.mapAccum(content.split('\n'), 0, (lineStart, line) => [
-		lineStart + line.length + 1,
-		parseLine(line.replace(/\r$/, ''), lineStart),
-	])
+export const transform = (content: string, snapshot: Snapshot, parse: Parse) => {
+	const statements = parse(content)
 	const { text, mappings } = concat(
 		synthesized(declarations(snapshot)),
-		...Array.map(lines, line => emitLine(line.names)),
+		...Array.map(statements, statement => emitStatement(statement.groups)),
 	)
 
 	return {
 		text,
 		extension: '.ts',
 		mappings,
-		diagnostics: Array.flatMap(lines, line => line.diagnostics),
+		diagnostics: Array.flatMap(statements, statement => statement.diagnostics),
 	}
 }

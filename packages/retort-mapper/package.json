@@ -12,7 +12,8 @@
 				"server.ts"
 			],
 			"extensions": [
-				".retort"
+				".mmd",
+				".md"
 			]
 		}
 	}
