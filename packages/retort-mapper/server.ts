@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, extname, resolve } from 'node:path'
 
-import { Match, MutableHashMap, MutableRef, Option, Schema as S } from 'effect'
+import { Match, MutableHashMap, MutableRef, Option, Result, Schema as S } from 'effect'
 
 import { parseMarkdown, parseMermaid } from './mermaid.ts'
 import { type Snapshot, SnapshotJson } from './snapshot.ts'
@@ -42,7 +42,31 @@ const parserFor = (fileName: string): Parse =>
 		Match.orElse(() => parseMermaid),
 	)
 
-const projects = MutableHashMap.empty<string, Snapshot>()
+type SnapshotProblem = Readonly<{ messageText: string; code: number }>
+
+const REGENERATE = "Run 'bun run generate-snapshot' to regenerate it."
+
+const readSnapshotFile = (snapshotFile: string): Result.Result<string, SnapshotProblem> =>
+	Result.try({
+		try: () => readFileSync(snapshotFile, 'utf8'),
+		catch: error => ({
+			messageText: `Cannot read the snapshot '${snapshotFile}'. ${REGENERATE}\n${String(error)}`,
+			code: 10,
+		}),
+	})
+
+const decodeSnapshot = (
+	snapshotFile: string,
+	source: string,
+): Result.Result<Snapshot, SnapshotProblem> =>
+	Result.mapError(S.decodeUnknownResult(SnapshotJson)(source), error => ({
+		messageText: `The snapshot '${snapshotFile}' is invalid. ${REGENERATE}\n${error.message}`,
+		code: 11,
+	}))
+
+const UNCHECKED = { text: 'export {}\n', extension: '.ts', mappings: [], diagnostics: [] }
+
+const projects = MutableHashMap.empty<string, Result.Result<Snapshot, SnapshotProblem>>()
 
 const handle = (request: Request): unknown =>
 	Match.value(request).pipe(
@@ -53,15 +77,21 @@ const handle = (request: Request): unknown =>
 					dirname(params.configFileName),
 					params.options?.snapshot ?? 'infra.snapshot.json',
 				)
-				const source = readFileSync(snapshotFile, 'utf8')
-				MutableHashMap.set(
-					projects,
-					params.projectHandle,
-					S.decodeUnknownSync(SnapshotJson)(source),
-				)
+				const source = readSnapshotFile(snapshotFile)
+				const snapshot = Result.flatMap(source, text => decodeSnapshot(snapshotFile, text))
+				MutableHashMap.set(projects, params.projectHandle, snapshot)
+
 				return {
-					configIdentity: createHash('sha256').update(source).digest('hex'),
+					configIdentity: createHash('sha256')
+						.update(JSON.stringify(Result.mapError(source, ({ messageText }) => messageText)))
+						.digest('hex'),
 					watchedFiles: [snapshotFile],
+					optionDiagnostics: Result.match(snapshot, {
+						onFailure: problem => [
+							{ ...problem, path: params.options?.snapshot === undefined ? [] : ['snapshot'] },
+						],
+						onSuccess: () => [],
+					}),
 				}
 			},
 			transform: ({ params }) =>
@@ -69,7 +99,10 @@ const handle = (request: Request): unknown =>
 					onNone: () => {
 						throw new Error(`Unknown project: ${params.projectHandle}`)
 					},
-					onSome: snapshot => transform(params.content, snapshot, parserFor(params.fileName)),
+					onSome: Result.match({
+						onFailure: () => UNCHECKED,
+						onSuccess: snapshot => transform(params.content, snapshot, parserFor(params.fileName)),
+					}),
 				}),
 			closeProject: ({ params }) => {
 				MutableHashMap.remove(projects, params.projectHandle)

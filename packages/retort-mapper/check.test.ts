@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 
+import { Option } from 'effect'
 import { afterAll, describe, expect, test } from 'vitest'
 
 import type { Snapshot } from './snapshot.ts'
@@ -31,16 +32,32 @@ const fixture: Snapshot = {
 
 const flowchart = (statement: string) => `flowchart LR\n${statement}\n`
 
-const check = (diagram: string, snapshot: Snapshot = fixture, fileName = 'diagram.mmd') => {
+const check = (diagram: string, snapshot: Snapshot = fixture, fileName = 'diagram.mmd') =>
+	checkWithSnapshotFile(diagram, Option.some(JSON.stringify(snapshot)), fileName)
+
+const checkWithSnapshotFile = (
+	diagram: string,
+	maybeSnapshot: Option.Option<string>,
+	fileName = 'diagram.mmd',
+	mapperOptions: Readonly<{ snapshot?: string }> = {},
+) => {
 	const project = mkdtempSync(join(root, 'project-'))
-	writeFileSync(join(project, 'infra.snapshot.json'), JSON.stringify(snapshot))
+	Option.map(maybeSnapshot, source =>
+		writeFileSync(join(project, mapperOptions.snapshot ?? 'infra.snapshot.json'), source),
+	)
 	writeFileSync(join(project, fileName), diagram)
 	writeFileSync(
 		join(project, 'tsconfig.json'),
 		JSON.stringify({
 			compilerOptions: { strict: true, noEmit: true, types: [] },
 			include: [fileName],
-			contentMappers: [{ package: relative(project, mapper), extensions: ['.mmd', '.md'] }],
+			contentMappers: [
+				{
+					package: relative(project, mapper),
+					extensions: ['.mmd', '.md'],
+					options: mapperOptions,
+				},
+			],
 		}),
 	)
 	const { status, stdout } = spawnSync(tsc, ['--runExternalCode', '--pretty', 'false'], {
@@ -132,5 +149,35 @@ describe('tsc --runExternalCode', () => {
 		].join('\n')
 
 		expect(check(markdown, fixture, 'diagram.md').errors).toEqual(['10:9 TS2339'])
+	})
+
+	test.each([
+		['missing', Option.none(), 'retort10', 'Cannot read the snapshot'],
+		['not JSON', Option.some('{'), 'retort11', 'Expected a valid JSON string'],
+		[
+			'missing a field',
+			Option.some('{"nodes":[{"logicalId":"App"}],"edges":[]}'),
+			'retort11',
+			'["nodes"][0]["resourceType"]',
+		],
+	])('explains a snapshot that is %s', (_, maybeSnapshot, code, reason) => {
+		const result = checkWithSnapshotFile(flowchart('App --> Nope'), maybeSnapshot)
+
+		expect(result.status).not.toBe(0)
+		expect(result.stdout).toContain(`error ${code}:`)
+		expect(result.stdout).toContain('infra.snapshot.json')
+		expect(result.stdout).toContain("Run 'bun run generate-snapshot'")
+		expect(result.stdout).toContain(reason)
+		expect(result.stdout).not.toContain('TS18069')
+		expect(result.errors).toEqual([])
+	})
+
+	test('names the configured snapshot file when it is missing', () => {
+		const result = checkWithSnapshotFile(flowchart('App'), Option.none(), 'diagram.mmd', {
+			snapshot: 'other.json',
+		})
+
+		expect(result.stdout).toContain('error retort10:')
+		expect(result.stdout).toContain('other.json')
 	})
 })
