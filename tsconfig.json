@@ -27,6 +27,8 @@
 		"noUnusedParameters": false,
 		"noPropertyAccessFromIndexSignature": false
 	},
-	"include": ["src/**/*", "scripts/**/*", "packages/**/*", "infra.retort"],
-	"contentMappers": [{ "package": "./packages/retort-mapper", "extensions": [".retort"] }]
+	"include": ["src/**/*", "scripts/**/*", "packages/**/*", "infra.retort", "README.md"],
+	"contentMappers": [
+		{ "package": "./packages/retort-mapper", "extensions": [".retort", ".mmd", ".md"] }
+	]
 }

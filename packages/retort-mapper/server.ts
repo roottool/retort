@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, extname, resolve } from 'node:path'
 
 import { Match, MutableHashMap, MutableRef, Option, Schema as S } from 'effect'
 
+import { parseMarkdown, parseMermaid } from './mermaid.ts'
 import { type Snapshot, SnapshotJson } from './snapshot.ts'
-import { transform } from './transform.ts'
+import type { Parse } from './syntax.ts'
+import { parseRetort, transform } from './transform.ts'
 
 const Envelope = S.Struct({
 	id: S.optional(S.Union([S.String, S.Number])),
@@ -25,7 +27,7 @@ const Request = S.Union([
 	}),
 	S.Struct({
 		method: S.Literal('transform'),
-		params: S.Struct({ content: S.String, projectHandle: S.String }),
+		params: S.Struct({ fileName: S.String, content: S.String, projectHandle: S.String }),
 	}),
 	S.Struct({
 		method: S.Literal('closeProject'),
@@ -33,6 +35,13 @@ const Request = S.Union([
 	}),
 ])
 type Request = typeof Request.Type
+
+const parserFor = (fileName: string): Parse =>
+	Match.value(extname(fileName)).pipe(
+		Match.when('.mmd', () => parseMermaid),
+		Match.when('.md', () => parseMarkdown),
+		Match.orElse(() => parseRetort),
+	)
 
 const projects = MutableHashMap.empty<string, Snapshot>()
 
@@ -61,7 +70,7 @@ const handle = (request: Request): unknown =>
 					onNone: () => {
 						throw new Error(`Unknown project: ${params.projectHandle}`)
 					},
-					onSome: snapshot => transform(params.content, snapshot),
+					onSome: snapshot => transform(params.content, snapshot, parserFor(params.fileName)),
 				}),
 			closeProject: ({ params }) => {
 				MutableHashMap.remove(projects, params.projectHandle)

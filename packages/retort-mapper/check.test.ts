@@ -29,16 +29,18 @@ const fixture: Snapshot = {
 	],
 }
 
-const check = (diagram: string, snapshot: Snapshot = fixture) => {
+const check = (diagram: string, snapshot: Snapshot = fixture, fileName = 'diagram.retort') => {
 	const project = mkdtempSync(join(root, 'project-'))
 	writeFileSync(join(project, 'infra.snapshot.json'), JSON.stringify(snapshot))
-	writeFileSync(join(project, 'diagram.retort'), diagram)
+	writeFileSync(join(project, fileName), diagram)
 	writeFileSync(
 		join(project, 'tsconfig.json'),
 		JSON.stringify({
 			compilerOptions: { strict: true, noEmit: true, types: [] },
-			include: ['diagram.retort'],
-			contentMappers: [{ package: relative(project, mapper), extensions: ['.retort'] }],
+			include: [fileName],
+			contentMappers: [
+				{ package: relative(project, mapper), extensions: ['.retort', '.mmd', '.md'] },
+			],
 		}),
 	)
 	const { status, stdout } = spawnSync(tsc, ['--runExternalCode', '--pretty', 'false'], {
@@ -49,7 +51,7 @@ const check = (diagram: string, snapshot: Snapshot = fixture) => {
 	return {
 		status,
 		errors: Array.from(
-			stdout.matchAll(/^diagram\.retort\((\d+),(\d+)\): error (\w+):/gm),
+			stdout.matchAll(/^diagram\.\w+\((\d+),(\d+)\): error (\w+):/gm),
 			([, line, column, code]) => `${line}:${column} ${code}`,
 		),
 		stdout,
@@ -99,5 +101,53 @@ describe('tsc --runExternalCode', () => {
 
 		expect(check(`App -> ${name} -> App\n`, snapshot).errors).toEqual([])
 		expect(check(`${name} -> ${name}\n`, snapshot).errors).toHaveLength(1)
+	})
+
+	test('accepts a correct Mermaid diagram', () => {
+		const diagram = [
+			'---',
+			'title: Example',
+			'---',
+			'%% comment',
+			'flowchart LR',
+			'  App[API server] -->|reads| Auth & My-Queue ==> Store[("Data [main]")]',
+			'  subgraph inner [Inner]',
+			'    Auth -. text .-> Store',
+			'  end',
+			'  style App fill:#fff',
+			'',
+		].join('\n')
+
+		expect(check(diagram, fixture, 'diagram.mmd')).toEqual({ status: 0, errors: [], stdout: '' })
+	})
+
+	test.each([
+		['a false edge once when paths share it', 'App --> Nope --> Auth & Store', ['2:9 TS2339']],
+		['each source of a false edge', 'App & Auth --> Nope', ['2:16 TS2339', '2:16 TS2339']],
+		['an edge missing from one branch', 'App & Auth --> My-Queue', ['2:16 TS2339']],
+		[
+			'edges missing after a non-identifier name',
+			'App --> My-Queue --> Auth & App',
+			['2:22 TS2339', '2:29 TS2339'],
+		],
+		['an unknown declared node', 'Nope[Label]', ['2:1 TS2339']],
+		['unsupported syntax', 'App --- Auth', ['2:5 retort4']],
+	])('reports %s in a Mermaid diagram', (_, statement, errors) => {
+		const result = check(`flowchart LR\n${statement}\n`, fixture, 'diagram.mmd')
+
+		expect(result.status).not.toBe(0)
+		expect(result.errors).toEqual(errors)
+	})
+
+	test('checks only the marked Mermaid blocks in Markdown', () => {
+		const block = (...lines: ReadonlyArray<string>) => ['```mermaid', ...lines, '```'].join('\n')
+		const markdown = [
+			'# Title',
+			'App -> Nope',
+			block('sequenceDiagram', 'A->>B: hi'),
+			block('%% retort', 'graph TD', 'App --> Store'),
+		].join('\n')
+
+		expect(check(markdown, fixture, 'diagram.md').errors).toEqual(['10:9 TS2339'])
 	})
 })

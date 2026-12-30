@@ -101,6 +101,27 @@ doesn't have, is a type error on that name. Leaving something out is not an erro
 infra.retort(2,16): error TS2339: Property 'Sessions' does not exist on type 'ConnectionsFrom_Auth'.
 ```
 
+### Mermaid
+
+The same check reads Mermaid flowcharts, in `.mmd` files and in `mermaid` code blocks inside
+`.md` files. A file is checked when it is in `include` in `tsconfig.json`. In Markdown, only
+blocks with a `%% retort` line are checked, so unrelated diagrams can stay. This one is:
+
+```mermaid
+%% retort
+flowchart LR
+  Api[Api: serves the viewer] --> Auth & Sessions & Viewer
+  Auth --> Db[(Db)]
+```
+
+- The node id is the resource's `logicalId`; labels are free text. Every node has to be a
+  resource, so an id like `User` is an error.
+- `-->`, `-.->` and `==>` work, with or without text, and so do `&` and `subgraph`.
+- Other links (`---`, `<-->`, `--x`, ...) and other diagram types are errors in a checked
+  diagram, never skipped.
+
+### Snapshot
+
 The snapshot comes from evaluating `alchemy.run.ts`, so it needs no deploy and no
 Cloudflare credentials, and a diagram can be checked while you are still writing the stack.
 Regenerate it after changing the stack. `check-snapshot` writes nothing and exits 1 with
@@ -128,6 +149,8 @@ For the same errors in VS Code (1.126 or later):
 3. Open a `.ts` file such as `src/main.ts` first, then `infra.retort`. Opening only
    `infra.retort` doesn't start the extension.
 
+Editor errors have not been tried for `.mmd` and `.md`; `bun run typecheck` covers both.
+
 ## Scripts
 
 | Command                     | Description                                                  |
@@ -138,7 +161,7 @@ For the same errors in VS Code (1.126 or later):
 | `bun run parse-alchemy`     | Regenerate `src/graph.generated.json` from `.alchemy/state/` |
 | `bun run generate-snapshot` | Regenerate `infra.snapshot.json` from `alchemy.run.ts`       |
 | `bun run check-snapshot`    | Check that `infra.snapshot.json` matches `alchemy.run.ts`    |
-| `bun run typecheck`         | Type-check the code and `infra.retort`                       |
+| `bun run typecheck`         | Type-check the code, `infra.retort` and the diagram above    |
 | `bun run test`              | Run the test suite (`vitest`)                                |
 | `bun run lint`              | Lint `src/`, `scripts/` and `packages/` (`oxlint`)           |
 | `bun run format`            | Format the repo (`oxfmt`)                                    |

@@ -12,7 +12,9 @@
 				"server.ts"
 			],
 			"extensions": [
-				".retort"
+				".retort",
+				".mmd",
+				".md"
 			]
 		}
 	}
