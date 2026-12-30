@@ -51,7 +51,7 @@ describe('parseMermaid', () => {
 
 		expect(chains(statements)).toEqual([''])
 		expect(statements[0]?.diagnostics).toMatchObject([
-			{ code: 4, start: 'flowchart LR\n'.length + column },
+			{ code: 2, start: 'flowchart LR\n'.length + column },
 		])
 	})
 
@@ -70,13 +70,13 @@ describe('parseMermaid', () => {
 	test('skips front matter only when it is closed', () => {
 		expect(chains(parseMermaid('---\ntitle: x\n---\ngraph TD\nA --> B\n'))).toEqual(['A B'])
 		expect(parseMermaid('---\ntitle: x\ngraph TD\nA --> B\n')).toMatchObject([
-			{ groups: [], diagnostics: [{ code: 3, start: 0 }] },
+			{ groups: [], diagnostics: [{ code: 1, start: 0 }] },
 		])
 	})
 
 	test('rejects other diagram types once', () => {
 		expect(parseMermaid('sequenceDiagram\nA->>B: hi\n')).toMatchObject([
-			{ groups: [], diagnostics: [{ code: 3, start: 0, length: 15 }] },
+			{ groups: [], diagnostics: [{ code: 1, start: 0, length: 15 }] },
 		])
 	})
 })

@@ -1,14 +1,7 @@
-import { Array, pipe, String } from 'effect'
+import { Array, pipe } from 'effect'
 
 import type { Snapshot } from './snapshot.ts'
-import {
-	type Diagnostic,
-	type Group,
-	linesOf,
-	type Name,
-	type Parse,
-	type Statement,
-} from './syntax.ts'
+import type { Group, Name, Parse } from './syntax.ts'
 
 export const SpanMapKind = { Verbatim: 0, Atom: 1 } as const
 type SpanMapKind = (typeof SpanMapKind)[keyof typeof SpanMapKind]
@@ -24,47 +17,6 @@ export type Segment = readonly [
 type Emitted = Readonly<{ text: string; mappings: ReadonlyArray<Segment> }>
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
-const ARROW = '->'
-
-const emptyNameDiagnostic = (start: number): Diagnostic => ({
-	messageText: "Resource name expected around '->'.",
-	start,
-	length: 1,
-	code: 1,
-})
-
-const missingArrowDiagnostic = (name: Name): Diagnostic => ({
-	messageText: "'->' expected between resource names.",
-	start: name.start,
-	length: name.text.length,
-	code: 2,
-})
-
-const parseLine = (line: string, lineStart: number): Statement => {
-	const trimmedLine = line.trim()
-
-	if (String.isEmpty(trimmedLine) || trimmedLine.startsWith('#')) {
-		return { groups: [], diagnostics: [] }
-	}
-
-	const [, names] = Array.mapAccum(line.split(ARROW), lineStart, (partStart, part) => [
-		partStart + part.length + ARROW.length,
-		{ text: part.trim(), start: partStart + part.length - part.trimStart().length },
-	])
-	const lastColumn = lineStart + line.trimEnd().length - 1
-	const diagnostics = Array.flatMap(names, name => {
-		if (String.isEmpty(name.text)) {
-			return [emptyNameDiagnostic(Math.min(name.start, lastColumn))]
-		}
-
-		return /\s/.test(name.text) ? [missingArrowDiagnostic(name)] : []
-	})
-
-	return {
-		groups: Array.isArrayEmpty(diagnostics) ? Array.map(names, name => [name]) : [],
-		diagnostics,
-	}
-}
 
 const shift = (mappings: ReadonlyArray<Segment>, offset: number): ReadonlyArray<Segment> =>
 	Array.map(mappings, ([virtualStart, virtualLength, originalStart, originalLength, kind]) => [
@@ -112,9 +64,6 @@ const connect = (source: string, name: Name, binding: string): Emitted => {
 
 	return concat(synthesized('const { '), quoted(name), synthesized(`: ${binding} } = ${source};\n`))
 }
-
-export const parseRetort: Parse = content =>
-	Array.map(linesOf(content), ({ text, start }) => parseLine(text, start))
 
 const ROOT_SOURCES: ReadonlyArray<string> = ['infra']
 
@@ -174,7 +123,7 @@ const declarations = ({ nodes, edges }: Snapshot): string => {
 	)
 }
 
-export const transform = (content: string, snapshot: Snapshot, parse: Parse = parseRetort) => {
+export const transform = (content: string, snapshot: Snapshot, parse: Parse) => {
 	const statements = parse(content)
 	const { text, mappings } = concat(
 		synthesized(declarations(snapshot)),

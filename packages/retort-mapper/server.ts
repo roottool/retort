@@ -7,7 +7,7 @@ import { Match, MutableHashMap, MutableRef, Option, Schema as S } from 'effect'
 import { parseMarkdown, parseMermaid } from './mermaid.ts'
 import { type Snapshot, SnapshotJson } from './snapshot.ts'
 import type { Parse } from './syntax.ts'
-import { parseRetort, transform } from './transform.ts'
+import { transform } from './transform.ts'
 
 const Envelope = S.Struct({
 	id: S.optional(S.Union([S.String, S.Number])),
@@ -38,9 +38,8 @@ type Request = typeof Request.Type
 
 const parserFor = (fileName: string): Parse =>
 	Match.value(extname(fileName)).pipe(
-		Match.when('.mmd', () => parseMermaid),
 		Match.when('.md', () => parseMarkdown),
-		Match.orElse(() => parseRetort),
+		Match.orElse(() => parseMermaid),
 	)
 
 const projects = MutableHashMap.empty<string, Snapshot>()

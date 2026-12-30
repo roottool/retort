@@ -31,7 +31,7 @@ jobs:
         id: install
         run: bun install --frozen-lockfile
 
-      - name: Check infra.retort and types
+      - name: Check the diagrams and types
         run: bun run typecheck
 
       - name: Check that infra.snapshot.json is up to date

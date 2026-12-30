@@ -108,7 +108,7 @@ const parseStatements = (line: Line, from: number): ReadonlyArray<Statement> => 
 					failure(
 						line,
 						column,
-						4,
+						2,
 						"Unsupported Mermaid syntax. Expected resource names joined by '-->', '-.->' or '==>'.",
 					),
 				],
@@ -147,7 +147,7 @@ const parseDiagram = (lines: ReadonlyArray<Line>): ReadonlyArray<Statement> =>
 						failure(
 							first,
 							first.text.length - first.text.trimStart().length,
-							3,
+							1,
 							"Only Mermaid flowcharts can be checked. Expected 'flowchart' or 'graph'.",
 						),
 					],

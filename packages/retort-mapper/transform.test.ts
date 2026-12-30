@@ -1,6 +1,7 @@
 import { Array } from 'effect'
 import { describe, expect, test } from 'vitest'
 
+import { parseMermaid } from './mermaid.ts'
 import type { Snapshot } from './snapshot.ts'
 import { SpanMapKind, transform } from './transform.ts'
 
@@ -17,18 +18,18 @@ const snapshot: Snapshot = {
 }
 
 const originalTexts = (content: string) =>
-	Array.map(transform(content, snapshot).mappings, ([, , start, length]) =>
+	Array.map(transform(content, snapshot, parseMermaid).mappings, ([, , start, length]) =>
 		content.slice(start, start + length),
 	)
 
 const diagram = [
-	'# comment -> ignored',
+	'%% comment --> ignored',
+	'flowchart LR',
 	'',
-	'   ',
-	'  App -> My-Queue->保存先',
+	'  App --> My-Queue-->保存先',
 	'App',
-	'My-Queue -> toString',
-	'constructor -> App',
+	'My-Queue --> toString',
+	'constructor --> App',
 ].join('\n')
 
 describe('transform', () => {
@@ -42,7 +43,7 @@ describe('transform', () => {
 	})
 
 	test('keeps verbatim segments identical and atom segments quoting the original', () => {
-		const { text, mappings } = transform(diagram, snapshot)
+		const { text, mappings } = transform(diagram, snapshot, parseMermaid)
 
 		Array.forEach(mappings, ([virtualStart, virtualLength, start, length, kind]) => {
 			const virtual = text.slice(virtualStart, virtualStart + virtualLength)
@@ -53,33 +54,17 @@ describe('transform', () => {
 	})
 
 	test('emits segments that are ordered and disjoint in virtual space', () => {
-		const { mappings } = transform(diagram, snapshot)
+		const { mappings } = transform(diagram, snapshot, parseMermaid)
 
 		Array.forEach(Array.zip(mappings, Array.drop(mappings, 1)), ([previous, next]) => {
 			expect(next[0]).toBeGreaterThanOrEqual(previous[0] + previous[1])
 		})
 	})
 
-	test('ignores blank and comment lines', () => {
-		const { mappings, diagnostics } = transform('# App -> Nope\n\n   \n', snapshot)
+	test('emits nothing for a statement with a syntax error', () => {
+		const { mappings, diagnostics } = transform('graph TD\nApp -->\n', snapshot, parseMermaid)
 
+		expect(diagnostics).toMatchObject([{ code: 2, start: 15 }])
 		expect(mappings).toEqual([])
-		expect(diagnostics).toEqual([])
-	})
-
-	test.each([
-		['App ->', 1, 5],
-		['-> App', 1, 0],
-		['App -> -> App', 1, 7],
-		['App My-Queue', 2, 0],
-	])('reports the syntax error in %j and emits nothing for the line', (content, code, start) => {
-		const { mappings, diagnostics } = transform(content, snapshot)
-
-		expect(diagnostics).toMatchObject([{ code, start }])
-		expect(mappings).toEqual([])
-	})
-
-	test('reports syntax errors at offsets that account for CRLF', () => {
-		expect(transform('# a\r\nApp ->\r\n', snapshot).diagnostics).toMatchObject([{ start: 10 }])
 	})
 })

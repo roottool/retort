@@ -84,28 +84,7 @@ If you skip the deploy/parse steps, the app falls back to a small built-in dummy
 
 ## Checking a diagram against the stack
 
-`infra.retort` is a hand-written diagram of the stack in `alchemy.run.ts`. Each line is a
-chain of resource `logicalId`s joined by `->`. Blank lines and lines starting with `#` are
-ignored.
-
-```
-Api -> Auth -> Db
-Api -> Sessions
-```
-
-`bun run typecheck` checks it against `infra.snapshot.json`, which is committed and holds
-only logicalIds, resource types and edges. A name that doesn't exist, or an edge the stack
-doesn't have, is a type error on that name. Leaving something out is not an error.
-
-```
-infra.retort(2,16): error TS2339: Property 'Sessions' does not exist on type 'ConnectionsFrom_Auth'.
-```
-
-### Mermaid
-
-The same check reads Mermaid flowcharts, in `.mmd` files and in `mermaid` code blocks inside
-`.md` files. A file is checked when it is in `include` in `tsconfig.json`. In Markdown, only
-blocks with a `%% retort` line are checked, so unrelated diagrams can stay. This one is:
+This Mermaid diagram of the stack in `alchemy.run.ts` is written by hand:
 
 ```mermaid
 %% retort
@@ -113,6 +92,19 @@ flowchart LR
   Api[Api: serves the viewer] --> Auth & Sessions & Viewer
   Auth --> Db[(Db)]
 ```
+
+`bun run typecheck` checks it against `infra.snapshot.json`, which is committed and holds
+only logicalIds, resource types and edges. A name that doesn't exist, or an edge the stack
+doesn't have, is a type error on that name. Leaving something out is not an error. With
+`Auth --> Sessions` on the last line, it reports:
+
+```
+README.md(93,12): error TS2339: Property 'Sessions' does not exist on type 'ConnectionsFrom_Auth'.
+```
+
+Flowcharts are checked in `.mmd` files and in `mermaid` code blocks inside `.md` files, when
+the file is in `include` in `tsconfig.json`. In Markdown, only blocks with a `%% retort` line
+are checked, so unrelated diagrams can stay.
 
 - The node id is the resource's `logicalId`; labels are free text. Every node has to be a
   resource, so an id like `User` is an error.
@@ -146,10 +138,10 @@ For the same errors in VS Code (1.126 or later):
    extension and trust the workspace; it doesn't run in Restricted Mode.
 2. Keep the `js/ts.contentMappers.enabled` setting on (the default). `bun` must be on the
    editor's `PATH`.
-3. Open a `.ts` file such as `src/main.ts` first, then `infra.retort`. Opening only
-   `infra.retort` doesn't start the extension.
+3. Open a `.ts` file such as `src/main.ts` first, then the diagram; the extension starts
+   with a TypeScript file.
 
-Editor errors have not been tried for `.mmd` and `.md`; `bun run typecheck` covers both.
+This has not been tried yet with `.mmd` and `.md` files; `bun run typecheck` covers both.
 
 ## Scripts
 
@@ -161,7 +153,7 @@ Editor errors have not been tried for `.mmd` and `.md`; `bun run typecheck` cove
 | `bun run parse-alchemy`     | Regenerate `src/graph.generated.json` from `.alchemy/state/` |
 | `bun run generate-snapshot` | Regenerate `infra.snapshot.json` from `alchemy.run.ts`       |
 | `bun run check-snapshot`    | Check that `infra.snapshot.json` matches `alchemy.run.ts`    |
-| `bun run typecheck`         | Type-check the code, `infra.retort` and the diagram above    |
+| `bun run typecheck`         | Type-check the code and the diagram above                    |
 | `bun run test`              | Run the test suite (`vitest`)                                |
 | `bun run lint`              | Lint `src/`, `scripts/` and `packages/` (`oxlint`)           |
 | `bun run format`            | Format the repo (`oxfmt`)                                    |
