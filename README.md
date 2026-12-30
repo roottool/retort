@@ -91,6 +91,7 @@ This Mermaid diagram of the stack in `alchemy.run.ts` is written by hand:
 flowchart LR
   Api[Api: serves the viewer] --> Auth & Sessions & Viewer
   Auth --> Db[(Db)]
+  Auth --> Sessions
 ```
 
 `bun run typecheck` checks it against `infra.snapshot.json`, which is committed and holds
