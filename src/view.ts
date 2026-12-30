@@ -2,8 +2,8 @@ import { Array, Option, pipe } from 'effect'
 import type { View } from 'effect/ui'
 import type { Html } from 'effect/ui/html'
 
-import { layoutNodes } from './layout'
-import type { NodePosition } from './layout'
+import { edgeKey, layoutGraph } from './layout'
+import type { GraphLayout, NodePosition } from './layout'
 import type { Model } from './main'
 import { Message } from './message'
 import type { Graph, GraphEdge, GraphNode } from './schema'
@@ -165,8 +165,6 @@ const findPosition = (
 
 type PortOffsets = { readonly fromOffset: number; readonly toOffset: number }
 
-const edgeKey = (edge: GraphEdge): string => `${edge.from}->${edge.to}`
-
 // How far apart two ports can be pushed, as a fraction of the node's height.
 const PORT_SPREAD = NODE_HEIGHT * 0.6
 
@@ -174,10 +172,10 @@ const PORT_SPREAD = NODE_HEIGHT * 0.6
 // through that node's center makes lines that leave at nearly the same angle
 // overlap almost entirely near the shared endpoint (e.g. Api -> Sessions and
 // Api -> Db). Spreading each node's edges along its right/left edge —
-// ordered by where the other endpoint sits — keeps them visually distinct.
+// ordered by where each edge goes next — keeps them visually distinct.
 const buildPortOffsets = (
 	graph: Graph,
-	positions: ReadonlyArray<NodePosition>,
+	{ nodes: positions, waypoints }: GraphLayout,
 ): ReadonlyMap<string, PortOffsets> => {
 	const yOf = (id: string): number =>
 		pipe(
@@ -186,12 +184,17 @@ const buildPortOffsets = (
 			Option.getOrElse(() => 0),
 		)
 
+	const nextYOf = (edge: GraphEdge): number =>
+		waypoints.get(edgeKey(edge))?.at(0)?.y ?? yOf(edge.to)
+	const previousYOf = (edge: GraphEdge): number =>
+		waypoints.get(edgeKey(edge))?.at(-1)?.y ?? yOf(edge.from)
+
 	const spreadOffsets = (
 		group: ReadonlyArray<GraphEdge>,
-		otherIdOf: (edge: GraphEdge) => string,
+		otherYOf: (edge: GraphEdge) => number,
 	): ReadonlyArray<readonly [string, number]> =>
 		[...group]
-			.sort((a, b) => yOf(otherIdOf(a)) - yOf(otherIdOf(b)))
+			.sort((a, b) => otherYOf(a) - otherYOf(b))
 			.map((edge, index, sorted) => [
 				edgeKey(edge),
 				sorted.length === 1 ? 0 : (index / (sorted.length - 1) - 0.5) * PORT_SPREAD,
@@ -200,12 +203,8 @@ const buildPortOffsets = (
 	const byFrom = Array.groupBy(graph.edges, edge => edge.from)
 	const byTo = Array.groupBy(graph.edges, edge => edge.to)
 
-	const fromOffsets = new Map(
-		Object.values(byFrom).flatMap(group => spreadOffsets(group, edge => edge.to)),
-	)
-	const toOffsets = new Map(
-		Object.values(byTo).flatMap(group => spreadOffsets(group, edge => edge.from)),
-	)
+	const fromOffsets = new Map(Object.values(byFrom).flatMap(group => spreadOffsets(group, nextYOf)))
+	const toOffsets = new Map(Object.values(byTo).flatMap(group => spreadOffsets(group, previousYOf)))
 
 	return new Map(
 		graph.edges.map(edge => [
@@ -218,25 +217,49 @@ const buildPortOffsets = (
 	)
 }
 
+type Point = { readonly x: number; readonly y: number }
+
+type EdgeRoute = { readonly points: ReadonlyArray<Point>; readonly label: Point }
+
 // The layered layout always places an edge's source in an earlier column
 // than its target (see layout.ts's assignLayers), so the connection always
 // runs from the source's right edge to the target's left edge — offset by
 // that edge's assigned port so edges sharing a node fan out instead of
-// converging on the same point.
-const edgeEndpoints = (
+// converging on the same point. In each column the edge skips, it crosses
+// level through the row the layout reserved for it.
+const routeEdge = (
 	fromPosition: NodePosition,
 	toPosition: NodePosition,
 	offsets: PortOffsets,
-): { readonly from: { x: number; y: number }; readonly to: { x: number; y: number } } => ({
-	from: {
+	waypoints: ReadonlyArray<NodePosition>,
+): EdgeRoute => {
+	const from = {
 		x: fromPosition.x + NODE_WIDTH,
 		y: fromPosition.y + NODE_HEIGHT / 2 + offsets.fromOffset,
-	},
-	to: {
+	}
+	const to = {
 		x: toPosition.x,
 		y: toPosition.y + NODE_HEIGHT / 2 + offsets.toOffset,
-	},
-})
+	}
+
+	return {
+		points: [
+			from,
+			...Array.flatMap(waypoints, ({ x, y }) => [
+				{ x, y: y + NODE_HEIGHT / 2 },
+				{ x: x + NODE_WIDTH, y: y + NODE_HEIGHT / 2 },
+			]),
+			to,
+		],
+		label: Option.match(Array.head(waypoints), {
+			onNone: () => ({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }),
+			onSome: ({ x, y }) => ({ x: x + NODE_WIDTH / 2, y: y + NODE_HEIGHT / 2 }),
+		}),
+	}
+}
+
+const pathThrough = (points: ReadonlyArray<Point>): string =>
+	`M ${Array.map(points, ({ x, y }) => `${x} ${y}`).join(' L ')}`
 
 const nodeView = (
 	h: Html.H<Message>,
@@ -306,55 +329,57 @@ const nodeView = (
 const edgeView = (
 	h: Html.H<Message>,
 	edge: GraphEdge,
-	positions: ReadonlyArray<NodePosition>,
+	{ points }: EdgeRoute,
 	highlight: EdgeHighlight,
-	portOffsets: ReadonlyMap<string, PortOffsets>,
-): View.Content<Message> | false =>
-	pipe(
-		Option.all([findPosition(positions, edge.from), findPosition(positions, edge.to)]),
-		Option.map(([fromPosition, toPosition]) => {
-			const offsets = portOffsets.get(edgeKey(edge)) ?? { fromOffset: 0, toOffset: 0 }
-			const { from, to } = edgeEndpoints(fromPosition, toPosition, offsets)
-			const midX = (from.x + to.x) / 2
-			const midY = (from.y + to.y) / 2
+): View.Content<Message> =>
+	h.g
+		.class(highlight === 'touching' && 'edge-highlighted')
+		.attrs({ opacity: EDGE_OPACITY[highlight] })
+		.children(
+			h.path.attrs({
+				d: pathThrough(points),
+				fill: 'none',
+				stroke: EDGE_STROKE[highlight],
+				'stroke-width': EDGE_WIDTH[highlight],
+				'stroke-linejoin': 'round',
+				'marker-end': EDGE_MARKER[highlight],
+			}),
+			// A droplet riding the edge like liquid moving through tubing
+			// between two flasks — the piece that sells "distillation" rather
+			// than "dependency graph".
+			h.circle.attrs({ r: BUBBLE_RADIUS[highlight], fill: EDGE_STROKE[highlight] }).children(
+				h.el('animateMotion').attrs({
+					path: pathThrough(points),
+					dur: BUBBLE_DURATION[highlight],
+					begin: bubbleBeginOffset(edge, BUBBLE_DURATION[highlight]),
+					repeatCount: 'indefinite',
+				}),
+			),
+		)
 
-			return h.g
-				.class(highlight === 'touching' && 'edge-highlighted')
-				.attrs({ opacity: EDGE_OPACITY[highlight] })
-				.children(
-					h.line.attrs({
-						x1: String(from.x),
-						y1: String(from.y),
-						x2: String(to.x),
-						y2: String(to.y),
-						stroke: EDGE_STROKE[highlight],
-						'stroke-width': EDGE_WIDTH[highlight],
-						'marker-end': EDGE_MARKER[highlight],
-					}),
-					// A droplet riding the edge like liquid moving through tubing
-					// between two flasks — the piece that sells "distillation" rather
-					// than "dependency graph".
-					h.circle.attrs({ r: BUBBLE_RADIUS[highlight], fill: EDGE_STROKE[highlight] }).children(
-						h.el('animateMotion').attrs({
-							path: `M ${from.x} ${from.y} L ${to.x} ${to.y}`,
-							dur: BUBBLE_DURATION[highlight],
-							begin: bubbleBeginOffset(edge, BUBBLE_DURATION[highlight]),
-							repeatCount: 'indefinite',
-						}),
-					),
-					h.svgText
-						.attrs({
-							x: String(midX),
-							y: String(midY - 6),
-							'text-anchor': 'middle',
-							'font-size': '10',
-							fill: '#475569',
-						})
-						.children(edge.bindingType),
-				)
-		}),
-		Option.getOrElse(() => false as const),
-	)
+// Drawn after every edge, on a white outline that interrupts the line beneath,
+// so no line strikes through a label and each label sits on its own edge.
+const edgeLabelView = (
+	h: Html.H<Message>,
+	edge: GraphEdge,
+	{ label }: EdgeRoute,
+	highlight: EdgeHighlight,
+): View.Content<Message> =>
+	h.svgText
+		.attrs({
+			x: String(label.x),
+			y: String(label.y),
+			'text-anchor': 'middle',
+			'dominant-baseline': 'central',
+			'font-size': '10',
+			fill: '#475569',
+			'fill-opacity': EDGE_OPACITY[highlight],
+			stroke: 'white',
+			'stroke-width': '6',
+			'stroke-linejoin': 'round',
+			'paint-order': 'stroke',
+		})
+		.children(edge.bindingType)
 
 const svgWidth = (positions: ReadonlyArray<NodePosition>): number =>
 	Math.max(NODE_WIDTH, ...Array.map(positions, position => position.x + NODE_WIDTH)) +
@@ -398,10 +423,31 @@ const arrowheadView = (h: Html.H<Message>, id: string, fill: string): View.Conte
 		.children(h.path.attrs({ d: 'M 0 0 L 10 5 L 0 10 z', fill }))
 
 export const view = (h: Html.H<Message>, model: Model) => {
-	const positions = layoutNodes(model.graph)
+	const layout = layoutGraph(model.graph)
+	const positions = layout.nodes
 	const width = svgWidth(positions)
 	const height = svgHeight(positions)
-	const portOffsets = buildPortOffsets(model.graph, positions)
+	const portOffsets = buildPortOffsets(model.graph, layout)
+	const routedEdges = Array.flatMap(model.graph.edges, edge =>
+		Option.match(
+			Option.all([findPosition(positions, edge.from), findPosition(positions, edge.to)]),
+			{
+				onNone: () => [],
+				onSome: ([from, to]) => [
+					{
+						edge,
+						route: routeEdge(
+							from,
+							to,
+							portOffsets.get(edgeKey(edge)) ?? { fromOffset: 0, toOffset: 0 },
+							layout.waypoints.get(edgeKey(edge)) ?? [],
+						),
+						highlight: edgeHighlightOf(model.selectedNodeId, edge),
+					},
+				],
+			},
+		),
+	)
 	const neighbors = pipe(
 		model.selectedNodeId,
 		Option.map(id => neighborsOf(model.graph.edges, id)),
@@ -429,8 +475,11 @@ export const view = (h: Html.H<Message>, model: Model) => {
 					arrowheadView(h, 'edge-arrowhead-highlight', '#f59e0b'),
 				),
 				h.g.attrs({ transform: `translate(${CANVAS_PADDING}, ${CANVAS_PADDING})` }).children(
-					Array.map(model.graph.edges, edge =>
-						edgeView(h, edge, positions, edgeHighlightOf(model.selectedNodeId, edge), portOffsets),
+					Array.map(routedEdges, ({ edge, route, highlight }) =>
+						edgeView(h, edge, route, highlight),
+					),
+					Array.map(routedEdges, ({ edge, route, highlight }) =>
+						edgeLabelView(h, edge, route, highlight),
 					),
 					Array.map(model.graph.nodes, node =>
 						pipe(

@@ -102,8 +102,66 @@ const reorderColumns = (
 	return ordered
 }
 
-export const layoutNodes = (graph: Graph): ReadonlyArray<NodePosition> => {
-	const columns = reorderColumns(groupByLayer(graph, assignLayers(graph)), graph.edges)
+export const edgeKey = (edge: GraphEdge): string => `${edge.from}->${edge.to}`
+
+type Layering = {
+	readonly graph: Graph
+	readonly layers: Map<string, number>
+}
+
+const waypointIdsOf = (
+	edge: GraphEdge,
+	layers: ReadonlyMap<string, number>,
+): ReadonlyArray<string> => {
+	const fromLayer = layers.get(edge.from) ?? 0
+	const toLayer = layers.get(edge.to) ?? 0
+
+	return Array.from(
+		{ length: Math.max(0, toLayer - fromLayer - 1) },
+		(_, index) => `${edgeKey(edge)}@${fromLayer + index + 1}`,
+	)
+}
+
+// An edge that skips a column would run straight through whatever node sits
+// there. Giving it a placeholder node in every column it skips reserves a free
+// row for it, and lets the barycenter ordering place it like any other node.
+const reserveWaypoints = ({ graph, layers }: Layering): Layering => {
+	const chains = graph.edges.map(edge => {
+		const waypointIds = waypointIdsOf(edge, layers)
+		const stops = [edge.from, ...waypointIds, edge.to]
+
+		return {
+			waypoints: waypointIds.map((id, index) => ({
+				id,
+				layer: (layers.get(edge.from) ?? 0) + index + 1,
+			})),
+			edges: stops.slice(1).map((to, index) => ({ ...edge, from: stops[index] ?? edge.from, to })),
+		}
+	})
+	const waypointLayers = new Map(
+		chains.flatMap(({ waypoints }) => waypoints.map(({ id, layer }) => [id, layer] as const)),
+	)
+
+	return {
+		graph: {
+			nodes: [
+				...graph.nodes,
+				...[...waypointLayers.keys()].map(id => ({ id, resourceType: 'waypoint' })),
+			],
+			edges: chains.flatMap(({ edges }) => edges),
+		},
+		layers: new Map([...layers, ...waypointLayers]),
+	}
+}
+
+export type GraphLayout = {
+	readonly nodes: ReadonlyArray<NodePosition>
+	readonly waypoints: ReadonlyMap<string, ReadonlyArray<NodePosition>>
+}
+
+const positionColumns = (
+	columns: ReadonlyArray<ReadonlyArray<string>>,
+): ReadonlyArray<NodePosition> => {
 	const maxRows = Math.max(1, ...columns.map(column => column.length))
 
 	return columns.flatMap((column, layerIndex) => {
@@ -118,4 +176,23 @@ export const layoutNodes = (graph: Graph): ReadonlyArray<NodePosition> => {
 			y: verticalOffset + rowIndex * ROW_SPACING_Y,
 		}))
 	})
+}
+
+export const layoutGraph = (graph: Graph): GraphLayout => {
+	const layers = assignLayers(graph)
+	const reserved = reserveWaypoints({ graph, layers })
+	const positions = positionColumns(
+		reorderColumns(groupByLayer(reserved.graph, reserved.layers), reserved.graph.edges),
+	)
+	const nodeIds = new Set(graph.nodes.map(node => node.id))
+
+	return {
+		nodes: positions.filter(position => nodeIds.has(position.id)),
+		waypoints: new Map(
+			graph.edges.map(edge => {
+				const waypointIds = waypointIdsOf(edge, layers)
+				return [edgeKey(edge), positions.filter(position => waypointIds.includes(position.id))]
+			}),
+		),
+	}
 }
